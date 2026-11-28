@@ -57,7 +57,16 @@ function toast(msg) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove('visibile'), 2600);
 }
-const errore = (e) => { console.error(e); toast('Errore: ' + (e?.message || e)); };
+const errore = (e) => {
+  console.error(e);
+  if (e?.code === 'permission-denied' && !state.user?.local) {
+    // Le regole di Firestore ammettono solo l'account del proprietario.
+    toast('Questo account non è autorizzato a usare l\'app.');
+    store.signOut();
+    return;
+  }
+  toast('Errore: ' + (e?.message || e));
+};
 
 function scarica(nome, contenuto, tipo) {
   const a = document.createElement('a');
@@ -81,7 +90,7 @@ const adesso = new Date();
 const state = {
   pronto: false, user: null, tab: 'riepilogo',
   anno: adesso.getFullYear(), mese: adesso.getMonth(),
-  mov: [], scad: [], imp: {}, filtro: 'tutti', registrazione: false,
+  mov: [], scad: [], imp: {}, filtro: 'tutti',
 };
 let unsubMov = null;
 let unsubAltri = [];
@@ -323,11 +332,10 @@ function vistaAltro() {
 }
 
 function vistaLogin() {
-  const reg = state.registrazione;
   return `<div class="login">
     <div class="login-card">
       <div class="logo grande"><span>TAXI</span>Conto</div>
-      <p class="nota">Incassi, spese e scadenze del tuo taxi sempre sotto controllo.</p>
+      <p class="nota">Incassi, spese e scadenze del tuo taxi sempre sotto controllo. Accesso riservato al proprietario.</p>
       <button class="btn google" data-a="google">
         <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.2C12.4 13.7 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.2 5.500-4.800 7.200l7.6 5.900c4.500-4.100 7-10.200 7-17.600z"/><path fill="#FBBC05" d="M10.500 28.600c-.5-1.500-.8-3-.8-4.600s.3-3.100.8-4.600l-7.900-6.200C.9 16.500 0 20.100 0 24s.9 7.500 2.600 10.800l7.900-6.200z"/><path fill="#34A853" d="M24 48c6.500 0 11.900-2.100 15.900-5.800l-7.600-5.900c-2.100 1.400-4.900 2.300-8.300 2.300-6.300 0-11.600-4.200-13.500-9.900l-7.900 6.200C6.500 42.600 14.600 48 24 48z"/></svg>
         Accedi con Google
@@ -335,12 +343,11 @@ function vistaLogin() {
       <div class="oppure"><span>oppure</span></div>
       <form id="formLogin">
         <label class="campo">Email<input name="email" type="email" autocomplete="email" required></label>
-        <label class="campo">Password<input name="password" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}" minlength="6" required></label>
-        <button class="btn primario largo" type="submit">${reg ? 'Crea account' : 'Accedi'}</button>
+        <label class="campo">Password<input name="password" type="password" autocomplete="current-password" minlength="6" required></label>
+        <button class="btn primario largo" type="submit">Accedi</button>
       </form>
       <p class="login-link">
-        <button class="link" data-a="cambiaLogin">${reg ? 'Ho già un account' : 'Crea un nuovo account'}</button>
-        ${reg ? '' : '<button class="link" data-a="reset">Password dimenticata?</button>'}
+        <button class="link" data-a="reset">Password dimenticata?</button>
       </p>
     </div>
   </div>`;
@@ -453,8 +460,7 @@ const FORM = {
   },
 
   formLogin(f) {
-    const azione = state.registrazione ? store.signUpEmail : store.signInEmail;
-    azione(f.email.value.trim(), f.password.value).catch(erroreAuth);
+    store.signInEmail(f.email.value.trim(), f.password.value).catch(erroreAuth);
   },
 };
 
@@ -469,6 +475,8 @@ const ERR_AUTH = {
   'auth/popup-blocked': 'Il browser ha bloccato la finestra di accesso: consenti i popup e riprova.',
   'auth/unauthorized-domain': 'Dominio non autorizzato: aggiungilo in Firebase > Authentication > Impostazioni > Domini autorizzati.',
   'auth/operation-not-allowed': 'Metodo di accesso non attivo: abilitalo in Firebase > Authentication.',
+  'auth/admin-restricted-operation': 'Accesso riservato: questo account non è abilitato.',
+  'auth/user-disabled': 'Questo account è stato disattivato.',
   'auth/network-request-failed': 'Connessione assente.',
 };
 const erroreAuth = (e) => { console.error(e); toast(ERR_AUTH[e.code] || 'Errore: ' + e.message); };
@@ -575,7 +583,6 @@ const AZIONI = {
   },
 
   google() { store.signInGoogle().catch(erroreAuth); },
-  cambiaLogin() { state.registrazione = !state.registrazione; render(); },
   reset() {
     const email = $('#formLogin').email.value.trim();
     if (!email) { toast('Scrivi la tua email e riprova'); return; }

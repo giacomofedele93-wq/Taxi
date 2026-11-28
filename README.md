@@ -11,7 +11,7 @@ Sito statico (HTML, CSS, JavaScript senza build) pubblicabile su **GitHub Pages*
 - **Report annuale**: tabella mese per mese, totali ed esportazione CSV per il commercialista.
 - **Altro**: obiettivo mensile, backup completo in JSON, uscita dall'account.
 
-Ogni utente vede solo i propri dati. Funziona anche senza rete: i dati si sincronizzano al ritorno della connessione.
+L'accesso è riservato al proprietario (vedi sotto). Funziona anche senza rete: i dati si sincronizzano al ritorno della connessione.
 
 ## Provarla subito (modalità demo)
 
@@ -54,6 +54,14 @@ Le chiavi di `firebaseConfig` non sono segrete: possono stare nel repository pub
 
 In Firebase: **Authentication → Impostazioni → Domini autorizzati → Aggiungi dominio** e inserisci `TUO-UTENTE.github.io`.
 Senza questo passaggio l'accesso con Google dà l'errore "Dominio non autorizzato".
+
+## Accesso riservato a un solo account
+
+L'app non permette di creare nuovi account dalla schermata di accesso. Per bloccare davvero gli altri:
+
+1. **Authentication → Impostazioni → Azioni utente**: togli la spunta da **Abilita creazione (registrazione)** e salva. Nessuno potrà più creare un account, nemmeno con Google.
+2. **Authentication → Utenti**: copia il tuo **UID utente** ed elimina eventuali altri account.
+3. **Firestore → Regole**: incolla `firestore.rules` mettendo il tuo UID al posto di `INCOLLA_QUI_IL_TUO_UID`, poi **Pubblica**.
 
 ## Installarla sul telefono
 

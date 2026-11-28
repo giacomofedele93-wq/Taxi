@@ -40,7 +40,6 @@ export async function init(onUser) {
 /* ---------- Autenticazione ---------- */
 export const signInGoogle = () => fb.A.signInWithPopup(fb.auth, new fb.A.GoogleAuthProvider());
 export const signInEmail = (email, pw) => fb.A.signInWithEmailAndPassword(fb.auth, email, pw);
-export const signUpEmail = (email, pw) => fb.A.createUserWithEmailAndPassword(fb.auth, email, pw);
 export const resetPassword = (email) => fb.A.sendPasswordResetEmail(fb.auth, email);
 export const signOut = () => (fb ? fb.A.signOut(fb.auth) : Promise.resolve());
 
