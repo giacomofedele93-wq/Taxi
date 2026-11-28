@@ -225,3 +225,6 @@ dialog h2 { font-size: 1.15rem; margin: 0; }
   box-shadow: 0 4px 14px rgba(0,0,0,.3); border: 1px solid rgba(255,255,255,.15);
 }
 #toast.visibile { opacity: 1; transform: translate(-50%, 0); }
+
+.errore-login { margin: 14px 0 0; padding: 10px 12px; border-radius: 10px; font-size: .88rem; overflow-wrap: anywhere;
+  color: var(--rosso); background: color-mix(in srgb, var(--rosso) 12%, transparent); border: 1px solid color-mix(in srgb, var(--rosso) 35%, transparent); }
