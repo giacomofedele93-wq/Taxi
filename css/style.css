@@ -194,7 +194,7 @@ dialog h2 { font-size: 1.15rem; margin: 0; }
 }
 .campo input:focus, .campo select:focus, .riga-form input:focus { outline: 2px solid var(--giallo); outline-offset: 1px; }
 .campo.grande input { font-size: 1.8rem; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
-.riga { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: end; }
+.riga { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: end; }
 .riga-form { display: flex; gap: 8px; }
 .riga-form input { flex: 1; }
 .azioni { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
@@ -228,3 +228,9 @@ dialog h2 { font-size: 1.15rem; margin: 0; }
 
 .errore-login { margin: 14px 0 0; padding: 10px 12px; border-radius: 10px; font-size: .88rem; overflow-wrap: anywhere;
   color: var(--rosso); background: color-mix(in srgb, var(--rosso) 12%, transparent); border: 1px solid color-mix(in srgb, var(--rosso) 35%, transparent); }
+
+/* iOS: il campo data ha una larghezza propria e usciva dalla colonna, finendo sopra "Pagamento". */
+.campo input, .campo select { height: 48px; max-width: 100%; }
+.campo.grande input { height: auto; }
+.campo input[type="date"] { -webkit-appearance: none; appearance: none; display: block; }
+.campo input[type="date"]::-webkit-date-and-time-value { text-align: left; min-height: 1.4em; }
