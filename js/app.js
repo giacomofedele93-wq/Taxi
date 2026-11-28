@@ -1,0 +1,611 @@
+import * as store from './store.js';
+
+/* ---------- Costanti ---------- */
+const CAT_INCASSI = [
+  'Corse (strada / posteggio)', 'Radiotaxi', 'App (FreeNow, Uber, itTaxi…)',
+  'Convenzioni / aziende', 'Transfer / lunga percorrenza', 'Mance', 'Altro',
+];
+const CAT_SPESE = [
+  'Carburante / ricarica', 'Manutenzione e tagliandi', 'Pneumatici', 'Assicurazione', 'Bollo',
+  'Lavaggio', 'Pedaggi e parcheggi', 'Radiotaxi / cooperativa', 'Commissioni app e POS',
+  'Rata / leasing auto', 'Contributi INPS', 'Tasse e imposte', 'Commercialista',
+  'Telefono e internet', 'Multe', 'Altro',
+];
+const METODI = ['Contanti', 'POS / carta', 'App', 'Bonifico'];
+const TIPI_SCADENZA = [
+  'Assicurazione RC', 'Bollo auto', 'Revisione', 'Verifica tassametro', 'Tagliando',
+  'Rinnovo patente / KB', 'Rata auto', 'Contributi INPS', 'F24 / tasse', 'Quota radiotaxi',
+];
+const MESI = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
+const PASSO_MESI = { mensile: 1, trimestrale: 3, semestrale: 6, annuale: 12 };
+
+/* ---------- Utilità ---------- */
+const $ = (s, r = document) => r.querySelector(s);
+const eur = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', useGrouping: 'always' });
+const fmt = (n) => eur.format(n || 0);
+const num = (n, dec = 0) => (n || 0).toLocaleString('it-IT', { maximumFractionDigits: dec, useGrouping: 'always' });
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad = (n) => String(n).padStart(2, '0');
+const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const oggi = () => ymd(new Date());
+const parseYmd = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const giornoLungo = (s) => parseYmd(s).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
+const dataBreve = (s) => parseYmd(s).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' });
+const somma = (l) => l.reduce((t, m) => t + (m.importo || 0), 0);
+const opzioni = (l, sel) => l.map((v) => `<option${v === sel ? ' selected' : ''}>${esc(v)}</option>`).join('');
+
+function parseImporto(s) {
+  s = String(s || '').replace(/[\s€]/g, '');
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  const n = parseFloat(s);
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : NaN;
+}
+
+function aggiungiMesi(s, n) {
+  const d = parseYmd(s);
+  const primo = new Date(d.getFullYear(), d.getMonth() + n, 1);
+  const ultimo = new Date(primo.getFullYear(), primo.getMonth() + 1, 0).getDate();
+  primo.setDate(Math.min(d.getDate(), ultimo));
+  return ymd(primo);
+}
+
+let toastTimer;
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('visibile');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('visibile'), 2600);
+}
+const errore = (e) => { console.error(e); toast('Errore: ' + (e?.message || e)); };
+
+function scarica(nome, contenuto, tipo) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([contenuto], { type: tipo }));
+  a.download = nome;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+const ICONE = {
+  riepilogo: 'M4 20V10M10 20V4M16 20v-7M2 20h20',
+  movimenti: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
+  scadenze: 'M7 3v4M17 3v4M3 10h18M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z',
+  report: 'M6 2h9l5 5v15H6zM14 2v6h6M9 13h6M9 17h6',
+  altro: 'M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M14 4v4M6 10v4M16 16v4',
+};
+const icona = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONE[n]}"/></svg>`;
+
+/* ---------- Stato ---------- */
+const adesso = new Date();
+const state = {
+  pronto: false, user: null, tab: 'riepilogo',
+  anno: adesso.getFullYear(), mese: adesso.getMonth(),
+  mov: [], scad: [], imp: {}, filtro: 'tutti', registrazione: false,
+};
+let unsubMov = null;
+let unsubAltri = [];
+
+function ascoltaMov() {
+  unsubMov?.();
+  unsubMov = store.subscribe('movimenti', { from: `${state.anno}-01-01`, to: `${state.anno}-12-31` },
+    (l) => { state.mov = l; render(); }, errore);
+}
+
+function ascoltaTutto() {
+  ascoltaMov();
+  unsubAltri = [
+    store.subscribe('scadenze', null, (l) => { state.scad = l; render(); }, errore),
+    store.subscribe('impostazioni', null, (l) => { state.imp = l.find((x) => x.id === 'main') || {}; render(); }, errore),
+  ];
+}
+
+function smettiDiAscoltare() {
+  unsubMov?.(); unsubMov = null;
+  unsubAltri.forEach((u) => u());
+  unsubAltri = [];
+  state.mov = []; state.scad = []; state.imp = {};
+}
+
+/* ---------- Calcoli ---------- */
+const prefMese = () => `${state.anno}-${pad(state.mese + 1)}`;
+const movMese = () => state.mov.filter((m) => m.data.startsWith(prefMese()));
+
+function perChiave(lista, chiave) {
+  const tot = {};
+  lista.forEach((m) => { const k = m[chiave] || 'Altro'; tot[k] = (tot[k] || 0) + m.importo; });
+  return Object.entries(tot).sort((a, b) => b[1] - a[1]);
+}
+
+function scadenzeAperte() {
+  return state.scad.filter((s) => !s.fatta).sort((a, b) => a.data.localeCompare(b.data));
+}
+function giorniA(s) {
+  return Math.round((parseYmd(s) - parseYmd(oggi())) / 86400000);
+}
+
+/* ---------- Viste ---------- */
+function barre(voci, classe) {
+  if (!voci.length) return '<p class="vuoto">Nessun dato nel periodo.</p>';
+  const max = voci[0][1];
+  const tot = voci.reduce((t, v) => t + v[1], 0);
+  return `<ul class="barre">${voci.map(([k, v]) => `
+    <li>
+      <div class="barre-testa"><span>${esc(k)}</span><span><b>${fmt(v)}</b> <small>${num((v / tot) * 100)}%</small></span></div>
+      <div class="barra"><i class="${classe}" style="width:${Math.max(2, (v / max) * 100)}%"></i></div>
+    </li>`).join('')}</ul>`;
+}
+
+function badgeScadenza(s) {
+  const g = giorniA(s.data);
+  if (g < 0) return `<span class="badge rosso">Scaduta da ${-g} g</span>`;
+  if (g === 0) return '<span class="badge rosso">Oggi</span>';
+  if (g <= 30) return `<span class="badge ambra">Tra ${g} g</span>`;
+  return `<span class="badge">Tra ${g} g</span>`;
+}
+
+function rigaScadenza(s) {
+  return `<li class="scad${s.fatta ? ' fatta' : ''}">
+    <button class="scad-corpo" data-a="modScad" data-id="${s.id}">
+      <span class="scad-titolo">${esc(s.titolo)}</span>
+      <span class="scad-info">${dataBreve(s.data)}${s.importo ? ' · ' + fmt(s.importo) : ''}${s.ripeti && s.ripeti !== 'mai' ? ' · ' + s.ripeti : ''}</span>
+    </button>
+    ${s.fatta ? '<span class="badge">Fatta</span>' : `${badgeScadenza(s)}<button class="btn mini" data-a="fattaScad" data-id="${s.id}">Fatto</button>`}
+  </li>`;
+}
+
+function vistaRiepilogo() {
+  const mov = movMese();
+  const inc = mov.filter((m) => m.tipo === 'incasso');
+  const sp = mov.filter((m) => m.tipo === 'spesa');
+  const tInc = somma(inc), tSp = somma(sp), utile = tInc - tSp;
+  const giorni = new Set(inc.map((m) => m.data)).size;
+  const corse = inc.reduce((t, m) => t + (m.corse || 0), 0);
+  const km = inc.reduce((t, m) => t + (m.km || 0), 0);
+
+  // Andamento giornaliero
+  const nGiorni = new Date(state.anno, state.mese + 1, 0).getDate();
+  const perGiorno = Array.from({ length: nGiorni }, () => [0, 0]);
+  mov.forEach((m) => { perGiorno[Number(m.data.slice(8)) - 1][m.tipo === 'incasso' ? 0 : 1] += m.importo; });
+  const max = Math.max(1, ...perGiorno.flat());
+  const grafico = perGiorno.map(([i, s], g) => `
+    <div class="col" title="${g + 1} ${MESI[state.mese]}: incassi ${fmt(i)}, spese ${fmt(s)}">
+      <div class="col-barre"><i class="inc" style="height:${(i / max) * 100}%"></i><i class="sp" style="height:${(s / max) * 100}%"></i></div>
+      <span>${(g + 1) % 5 === 0 || g === 0 ? g + 1 : ''}</span>
+    </div>`).join('');
+
+  const ob = state.imp.obiettivo || 0;
+  const obiettivo = ob ? `
+    <section class="card">
+      <div class="barre-testa"><span>Obiettivo incassi del mese</span><span><b>${fmt(tInc)}</b> <small>su ${fmt(ob)}</small></span></div>
+      <div class="barra alta"><i class="giallo" style="width:${Math.min(100, (tInc / ob) * 100)}%"></i></div>
+      <p class="nota">${tInc >= ob ? 'Obiettivo raggiunto 🎉' : `Mancano ${fmt(ob - tInc)} (${num((tInc / ob) * 100)}% raggiunto)`}</p>
+    </section>` : '';
+
+  const prossime = scadenzeAperte().filter((s) => giorniA(s.data) <= 30).slice(0, 4);
+
+  return `
+    <section class="kpi">
+      <div class="kpi-principale ${utile >= 0 ? 'pos' : 'neg'}">
+        <span>Utile di ${MESI[state.mese].toLowerCase()}</span>
+        <strong>${fmt(utile)}</strong>
+        <small>${tInc ? `Margine ${num((utile / tInc) * 100)}% sugli incassi` : 'Nessun incasso registrato'}</small>
+      </div>
+      <div class="kpi-box"><span>Incassi</span><strong class="verde">${fmt(tInc)}</strong></div>
+      <div class="kpi-box"><span>Spese</span><strong class="rosso">${fmt(tSp)}</strong></div>
+    </section>
+    ${prossime.length ? `<section class="card"><h2>Scadenze in arrivo</h2><ul class="lista-scad">${prossime.map(rigaScadenza).join('')}</ul></section>` : ''}
+    ${obiettivo}
+    ${mov.length ? `
+    <section class="card">
+      <h2>Andamento giornaliero</h2>
+      <div class="grafico">${grafico}</div>
+      <p class="legenda"><i class="inc"></i> Incassi <i class="sp"></i> Spese</p>
+    </section>
+    <section class="card">
+      <h2>Numeri del mese</h2>
+      <dl class="numeri">
+        <div><dt>Giorni lavorati</dt><dd>${giorni}</dd></div>
+        <div><dt>Incasso medio / giorno</dt><dd>${giorni ? fmt(tInc / giorni) : '–'}</dd></div>
+        <div><dt>Corse</dt><dd>${corse ? num(corse) : '–'}</dd></div>
+        <div><dt>Incasso medio / corsa</dt><dd>${corse ? fmt(tInc / corse) : '–'}</dd></div>
+        <div><dt>Km percorsi</dt><dd>${km ? num(km, 1) : '–'}</dd></div>
+        <div><dt>Incasso / km</dt><dd>${km ? fmt(tInc / km) : '–'}</dd></div>
+      </dl>
+    </section>
+    <section class="card"><h2>Spese per categoria</h2>${barre(perChiave(sp, 'categoria'), 'sp')}</section>
+    <section class="card"><h2>Incassi per tipo di pagamento</h2>${barre(perChiave(inc, 'metodo'), 'inc')}</section>
+    <section class="card"><h2>Incassi per provenienza</h2>${barre(perChiave(inc, 'categoria'), 'inc')}</section>`
+    : `<section class="card vuoto-grande"><p>Nessun movimento a ${MESI[state.mese].toLowerCase()} ${state.anno}.</p><p>Tocca <b>+</b> per registrare un incasso o una spesa.</p></section>`}`;
+}
+
+function vistaMovimenti() {
+  const tutti = movMese();
+  const mov = tutti.filter((m) => state.filtro === 'tutti' || m.tipo === state.filtro)
+    .sort((a, b) => b.data.localeCompare(a.data) || (b.creato?.seconds ?? b.creato ?? 0) - (a.creato?.seconds ?? a.creato ?? 0));
+  const chip = (v, t) => `<button class="chip${state.filtro === v ? ' attivo' : ''}" data-a="filtro" data-v="${v}">${t}</button>`;
+  const giorni = [];
+  mov.forEach((m) => {
+    const ultimo = giorni[giorni.length - 1];
+    if (ultimo && ultimo.data === m.data) ultimo.voci.push(m); else giorni.push({ data: m.data, voci: [m] });
+  });
+  return `
+    <div class="chips">${chip('tutti', 'Tutti')}${chip('incasso', 'Incassi')}${chip('spesa', 'Spese')}</div>
+    ${giorni.length ? giorni.map((g) => {
+      const saldo = somma(g.voci.filter((m) => m.tipo === 'incasso')) - somma(g.voci.filter((m) => m.tipo === 'spesa'));
+      return `<section class="card giorno">
+        <h2><span>${giornoLungo(g.data)}</span><span class="${saldo >= 0 ? 'verde' : 'rosso'}">${fmt(saldo)}</span></h2>
+        <ul class="movimenti">${g.voci.map((m) => `
+          <li><button data-a="modMov" data-id="${m.id}">
+            <span class="pallino ${m.tipo}"></span>
+            <span class="mov-testo"><b>${esc(m.categoria)}</b><small>${esc(m.metodo || '')}${m.corse ? ` · ${m.corse} corse` : ''}${m.km ? ` · ${num(m.km, 1)} km` : ''}${m.note ? ' · ' + esc(m.note) : ''}</small></span>
+            <span class="mov-importo ${m.tipo === 'incasso' ? 'verde' : 'rosso'}">${m.tipo === 'incasso' ? '+' : '−'}${fmt(m.importo)}</span>
+          </button></li>`).join('')}</ul>
+      </section>`;
+    }).join('') : `<section class="card vuoto-grande"><p>Nessun movimento${state.filtro !== 'tutti' ? ' di questo tipo' : ''} a ${MESI[state.mese].toLowerCase()} ${state.anno}.</p></section>`}`;
+}
+
+function vistaScadenze() {
+  const aperte = scadenzeAperte();
+  const fatte = state.scad.filter((s) => s.fatta).sort((a, b) => b.data.localeCompare(a.data));
+  return `
+    <section class="card">
+      <h2><span>Da fare</span><button class="btn mini primario" data-a="nuovaScad">+ Aggiungi</button></h2>
+      ${aperte.length ? `<ul class="lista-scad">${aperte.map(rigaScadenza).join('')}</ul>`
+        : '<p class="vuoto">Nessuna scadenza. Aggiungi assicurazione, bollo, revisione, verifica del tassametro, rate…</p>'}
+    </section>
+    ${fatte.length ? `<section class="card"><h2>Completate</h2><ul class="lista-scad">${fatte.map(rigaScadenza).join('')}</ul></section>` : ''}`;
+}
+
+function vistaReport() {
+  const righe = MESI.map((nome, i) => {
+    const mm = state.mov.filter((m) => m.data.startsWith(`${state.anno}-${pad(i + 1)}`));
+    const inc = somma(mm.filter((m) => m.tipo === 'incasso'));
+    const sp = somma(mm.filter((m) => m.tipo === 'spesa'));
+    return { nome, i, inc, sp, vuoto: !mm.length };
+  });
+  const tInc = righe.reduce((t, r) => t + r.inc, 0), tSp = righe.reduce((t, r) => t + r.sp, 0);
+  const attivi = righe.filter((r) => !r.vuoto).length;
+  return `
+    <section class="kpi">
+      <div class="kpi-principale ${tInc - tSp >= 0 ? 'pos' : 'neg'}">
+        <span>Utile ${state.anno}</span><strong>${fmt(tInc - tSp)}</strong>
+        <small>${attivi ? `Media ${fmt((tInc - tSp) / attivi)} al mese su ${attivi} ${attivi === 1 ? 'mese' : 'mesi'}` : 'Nessun dato'}</small>
+      </div>
+      <div class="kpi-box"><span>Incassi</span><strong class="verde">${fmt(tInc)}</strong></div>
+      <div class="kpi-box"><span>Spese</span><strong class="rosso">${fmt(tSp)}</strong></div>
+    </section>
+    <section class="card">
+      <h2>Mese per mese</h2>
+      <div class="tabella-wrap"><table>
+        <thead><tr><th>Mese</th><th>Incassi</th><th>Spese</th><th>Utile</th></tr></thead>
+        <tbody>${righe.map((r) => `<tr class="${r.vuoto ? 'spento' : ''}" data-a="vaiMese" data-m="${r.i}">
+          <td>${r.nome}</td><td>${r.vuoto ? '–' : fmt(r.inc)}</td><td>${r.vuoto ? '–' : fmt(r.sp)}</td>
+          <td class="${r.inc - r.sp >= 0 ? 'verde' : 'rosso'}">${r.vuoto ? '–' : fmt(r.inc - r.sp)}</td></tr>`).join('')}</tbody>
+        <tfoot><tr><td>Totale</td><td>${fmt(tInc)}</td><td>${fmt(tSp)}</td><td>${fmt(tInc - tSp)}</td></tr></tfoot>
+      </table></div>
+    </section>
+    <section class="card"><h2>Spese ${state.anno} per categoria</h2>${barre(perChiave(state.mov.filter((m) => m.tipo === 'spesa'), 'categoria'), 'sp')}</section>
+    <section class="card"><h2>Incassi ${state.anno} per provenienza</h2>${barre(perChiave(state.mov.filter((m) => m.tipo === 'incasso'), 'categoria'), 'inc')}</section>
+    <section class="card">
+      <h2>Esporta</h2>
+      <p class="nota">Scarica i movimenti del ${state.anno} in formato CSV (si apre con Excel) da dare al commercialista.</p>
+      <button class="btn" data-a="csv">Scarica CSV ${state.anno}</button>
+    </section>`;
+}
+
+function vistaAltro() {
+  return `
+    <section class="card">
+      <h2>Account</h2>
+      <p>${esc(state.user.name || state.user.email)}${state.user.name ? `<br><small>${esc(state.user.email)}</small>` : ''}</p>
+      ${state.user.local ? '' : '<button class="btn" data-a="esci">Esci</button>'}
+    </section>
+    <section class="card">
+      <h2>Obiettivo mensile</h2>
+      <p class="nota">Quanto vuoi incassare ogni mese? Vedrai l'avanzamento nel riepilogo.</p>
+      <form id="formObiettivo" class="riga-form">
+        <input name="obiettivo" type="text" inputmode="decimal" placeholder="es. 4000" value="${state.imp.obiettivo ? String(state.imp.obiettivo).replace('.', ',') : ''}">
+        <button class="btn primario" type="submit">Salva</button>
+      </form>
+    </section>
+    <section class="card">
+      <h2>Backup</h2>
+      <p class="nota">Scarica una copia completa di tutti i tuoi dati (tutti gli anni).</p>
+      <button class="btn" data-a="backup">Scarica backup</button>
+    </section>
+    ${state.user.local ? `<section class="card">
+      <h2>Modalità demo</h2>
+      <p class="nota">Firebase non è ancora configurato: i dati restano solo in questo browser. Segui il file README per collegare il tuo progetto Firebase.</p>
+      <button class="btn" data-a="demo">Carica dati di esempio</button>
+      <button class="btn pericolo" data-a="svuota">Cancella dati locali</button>
+    </section>` : ''}`;
+}
+
+function vistaLogin() {
+  const reg = state.registrazione;
+  return `<div class="login">
+    <div class="login-card">
+      <div class="logo grande"><span>TAXI</span>Conto</div>
+      <p class="nota">Incassi, spese e scadenze del tuo taxi sempre sotto controllo.</p>
+      <button class="btn google" data-a="google">
+        <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.2C12.4 13.7 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.2 5.500-4.800 7.200l7.6 5.900c4.500-4.100 7-10.200 7-17.600z"/><path fill="#FBBC05" d="M10.500 28.600c-.5-1.500-.8-3-.8-4.600s.3-3.100.8-4.600l-7.900-6.200C.9 16.500 0 20.100 0 24s.9 7.500 2.600 10.800l7.900-6.200z"/><path fill="#34A853" d="M24 48c6.500 0 11.900-2.100 15.900-5.800l-7.600-5.900c-2.100 1.400-4.900 2.300-8.300 2.300-6.300 0-11.600-4.200-13.500-9.900l-7.900 6.200C6.500 42.600 14.600 48 24 48z"/></svg>
+        Accedi con Google
+      </button>
+      <div class="oppure"><span>oppure</span></div>
+      <form id="formLogin">
+        <label class="campo">Email<input name="email" type="email" autocomplete="email" required></label>
+        <label class="campo">Password<input name="password" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}" minlength="6" required></label>
+        <button class="btn primario largo" type="submit">${reg ? 'Crea account' : 'Accedi'}</button>
+      </form>
+      <p class="login-link">
+        <button class="link" data-a="cambiaLogin">${reg ? 'Ho già un account' : 'Crea un nuovo account'}</button>
+        ${reg ? '' : '<button class="link" data-a="reset">Password dimenticata?</button>'}
+      </p>
+    </div>
+  </div>`;
+}
+
+const VISTE = { riepilogo: vistaRiepilogo, movimenti: vistaMovimenti, scadenze: vistaScadenze, report: vistaReport, altro: vistaAltro };
+const TAB = [['riepilogo', 'Riepilogo'], ['movimenti', 'Movimenti'], ['scadenze', 'Scadenze'], ['report', 'Report'], ['altro', 'Altro']];
+
+function render() {
+  const app = $('#app');
+  if (!state.pronto) return;
+  if (!state.user) { app.innerHTML = vistaLogin(); return; }
+  const conPeriodo = ['riepilogo', 'movimenti', 'report'].includes(state.tab);
+  const etichetta = state.tab === 'report' ? state.anno : `${MESI[state.mese]} ${state.anno}`;
+  app.innerHTML = `
+    <header class="testata">
+      <div class="logo"><span>TAXI</span>Conto</div>
+      ${conPeriodo ? `<div class="periodo">
+        <button data-a="periodo" data-d="-1" aria-label="Periodo precedente">‹</button>
+        <b>${etichetta}</b>
+        <button data-a="periodo" data-d="1" aria-label="Periodo successivo">›</button>
+      </div>` : ''}
+    </header>
+    ${state.user.local ? '<div class="avviso">Modalità demo: i dati sono salvati solo su questo dispositivo.</div>' : ''}
+    <main>${VISTE[state.tab]()}</main>
+    <button class="fab" data-a="nuovoMov" aria-label="Aggiungi movimento">+</button>
+    <nav class="tab">${TAB.map(([id, nome]) => `<button class="${state.tab === id ? 'attivo' : ''}" data-a="tab" data-t="${id}">${icona(id)}<span>${nome}</span></button>`).join('')}</nav>`;
+}
+
+/* ---------- Finestre di inserimento ---------- */
+function impostaTipo(form, tipo, categoria, metodo) {
+  form.categoria.innerHTML = opzioni(tipo === 'incasso' ? CAT_INCASSI : CAT_SPESE, categoria);
+  form.metodo.innerHTML = opzioni(METODI, metodo);
+  $('#soloIncasso').hidden = tipo !== 'incasso';
+}
+
+function apriMov(m) {
+  const f = $('#formMov');
+  f.reset();
+  const tipo = m?.tipo || 'incasso';
+  f.docId.value = m?.id || '';
+  f.tipo.value = tipo;
+  impostaTipo(f, tipo, m?.categoria, m?.metodo);
+  f.importo.value = m ? String(m.importo).replace('.', ',') : '';
+  f.data.value = m?.data || oggi();
+  f.corse.value = m?.corse || '';
+  f.km.value = m?.km || '';
+  f.note.value = m?.note || '';
+  $('#movTitolo').textContent = m ? 'Modifica movimento' : 'Nuovo movimento';
+  $('#btnEliminaMov').hidden = !m;
+  $('#dlgMov').showModal();
+  if (!m) f.importo.focus();
+}
+
+function apriScad(s) {
+  const f = $('#formScad');
+  f.reset();
+  f.docId.value = s?.id || '';
+  f.titolo.value = s?.titolo || '';
+  f.data.value = s?.data || oggi();
+  f.importo.value = s?.importo ? String(s.importo).replace('.', ',') : '';
+  f.ripeti.value = s?.ripeti || 'mai';
+  f.categoria.innerHTML = opzioni(CAT_SPESE, s?.categoria || 'Altro');
+  f.note.value = s?.note || '';
+  $('#scadTitolo').textContent = s ? 'Modifica scadenza' : 'Nuova scadenza';
+  $('#btnEliminaScad').hidden = !s;
+  $('#dlgScad').showModal();
+}
+
+const chiudiDialoghi = () => document.querySelectorAll('dialog[open]').forEach((d) => d.close());
+
+/* ---------- Salvataggi ---------- */
+const FORM = {
+  formMov(f) {
+    const importo = parseImporto(f.importo.value);
+    if (!(importo > 0)) { toast('Inserisci un importo valido'); f.importo.focus(); return; }
+    if (!f.data.value) { toast('Inserisci la data'); return; }
+    const tipo = f.tipo.value;
+    const dati = {
+      tipo, importo, data: f.data.value, categoria: f.categoria.value, metodo: f.metodo.value,
+      corse: tipo === 'incasso' ? Number(f.corse.value) || 0 : 0,
+      km: tipo === 'incasso' ? Number(f.km.value) || 0 : 0,
+      note: f.note.value.trim(),
+    };
+    (f.docId.value ? store.update('movimenti', f.docId.value, dati) : store.add('movimenti', dati)).catch(errore);
+    chiudiDialoghi();
+    toast(tipo === 'incasso' ? 'Incasso salvato' : 'Spesa salvata');
+    // Porta la vista sul mese del movimento, così si vede subito.
+    const [a, m] = dati.data.split('-').map(Number);
+    if (a !== state.anno) { state.anno = a; state.mese = m - 1; ascoltaMov(); render(); }
+    else if (m - 1 !== state.mese && state.tab !== 'report') { state.mese = m - 1; render(); }
+  },
+
+  formScad(f) {
+    const titolo = f.titolo.value.trim();
+    if (!titolo || !f.data.value) { toast('Inserisci titolo e data'); return; }
+    const importo = f.importo.value.trim() ? parseImporto(f.importo.value) : 0;
+    if (Number.isNaN(importo) || importo < 0) { toast('Importo non valido'); return; }
+    const dati = { titolo, data: f.data.value, importo, ripeti: f.ripeti.value, categoria: f.categoria.value, note: f.note.value.trim() };
+    (f.docId.value ? store.update('scadenze', f.docId.value, dati) : store.add('scadenze', { ...dati, fatta: false })).catch(errore);
+    chiudiDialoghi();
+    toast('Scadenza salvata');
+  },
+
+  formObiettivo(f) {
+    const v = f.obiettivo.value.trim() ? parseImporto(f.obiettivo.value) : 0;
+    if (Number.isNaN(v) || v < 0) { toast('Importo non valido'); return; }
+    store.set('impostazioni', 'main', { obiettivo: v }).catch(errore);
+    toast(v ? 'Obiettivo salvato' : 'Obiettivo rimosso');
+  },
+
+  formLogin(f) {
+    const azione = state.registrazione ? store.signUpEmail : store.signInEmail;
+    azione(f.email.value.trim(), f.password.value).catch(erroreAuth);
+  },
+};
+
+const ERR_AUTH = {
+  'auth/invalid-credential': 'Email o password non corretti.',
+  'auth/wrong-password': 'Password non corretta.',
+  'auth/user-not-found': 'Nessun account con questa email.',
+  'auth/email-already-in-use': 'Esiste già un account con questa email.',
+  'auth/weak-password': 'La password deve avere almeno 6 caratteri.',
+  'auth/invalid-email': 'Email non valida.',
+  'auth/popup-closed-by-user': 'Accesso annullato.',
+  'auth/popup-blocked': 'Il browser ha bloccato la finestra di accesso: consenti i popup e riprova.',
+  'auth/unauthorized-domain': 'Dominio non autorizzato: aggiungilo in Firebase > Authentication > Impostazioni > Domini autorizzati.',
+  'auth/operation-not-allowed': 'Metodo di accesso non attivo: abilitalo in Firebase > Authentication.',
+  'auth/network-request-failed': 'Connessione assente.',
+};
+const erroreAuth = (e) => { console.error(e); toast(ERR_AUTH[e.code] || 'Errore: ' + e.message); };
+
+function csvAnno() {
+  const campo = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const dec = (n) => (n ? String(n).replace('.', ',') : '');
+  const righe = [...state.mov].sort((a, b) => a.data.localeCompare(b.data)).map((m) => [
+    m.data.split('-').reverse().join('/'), m.tipo === 'incasso' ? 'Incasso' : 'Spesa', campo(m.categoria), campo(m.metodo),
+    m.tipo === 'incasso' ? dec(m.importo) : '', m.tipo === 'spesa' ? dec(m.importo) : '', m.corse || '', dec(m.km), campo(m.note),
+  ].join(';'));
+  return '﻿' + ['Data;Tipo;Categoria;Pagamento;Incasso;Spesa;Corse;Km;Note', ...righe].join('\r\n');
+}
+
+function datiDemo() {
+  const caso = (a, b) => Math.round((a + Math.random() * (b - a)) * 100) / 100;
+  for (let g = 75; g >= 0; g--) {
+    const d = new Date(); d.setDate(d.getDate() - g);
+    const data = ymd(d);
+    if (d.getDay() === 0 || Math.random() < 0.1) continue; // riposo
+    const corse = Math.round(caso(7, 15));
+    store.add('movimenti', { tipo: 'incasso', data, importo: caso(70, 140), categoria: CAT_INCASSI[0], metodo: 'Contanti', corse: Math.ceil(corse / 2), km: caso(50, 90), note: '' });
+    store.add('movimenti', { tipo: 'incasso', data, importo: caso(50, 120), categoria: Math.random() < 0.5 ? CAT_INCASSI[1] : CAT_INCASSI[2], metodo: 'POS / carta', corse: Math.floor(corse / 2), km: caso(40, 80), note: '' });
+    if (g % 3 === 0) store.add('movimenti', { tipo: 'spesa', data, importo: caso(45, 75), categoria: CAT_SPESE[0], metodo: 'POS / carta', corse: 0, km: 0, note: '' });
+    if (g % 10 === 0) store.add('movimenti', { tipo: 'spesa', data, importo: caso(10, 18), categoria: 'Lavaggio', metodo: 'Contanti', corse: 0, km: 0, note: '' });
+    if (d.getDate() === 5) {
+      store.add('movimenti', { tipo: 'spesa', data, importo: 160, categoria: 'Radiotaxi / cooperativa', metodo: 'Bonifico', corse: 0, km: 0, note: 'Quota mensile' });
+      store.add('movimenti', { tipo: 'spesa', data, importo: 420, categoria: 'Rata / leasing auto', metodo: 'Bonifico', corse: 0, km: 0, note: '' });
+    }
+  }
+  store.add('scadenze', { titolo: 'Assicurazione RC', data: aggiungiMesi(oggi(), 1), importo: 1850, ripeti: 'annuale', categoria: 'Assicurazione', note: '', fatta: false });
+  store.add('scadenze', { titolo: 'Verifica tassametro', data: aggiungiMesi(oggi(), 4), importo: 0, ripeti: 'annuale', categoria: 'Altro', note: '', fatta: false });
+  const d = new Date(); d.setDate(d.getDate() + 12);
+  store.add('scadenze', { titolo: 'Contributi INPS', data: ymd(d), importo: 1100, ripeti: 'trimestrale', categoria: 'Contributi INPS', note: '', fatta: false });
+}
+
+/* ---------- Azioni ---------- */
+const AZIONI = {
+  tab(el) { state.tab = el.dataset.t; render(); window.scrollTo(0, 0); },
+  periodo(el) {
+    const d = Number(el.dataset.d);
+    if (state.tab === 'report') { state.anno += d; ascoltaMov(); }
+    else {
+      let m = state.mese + d, a = state.anno;
+      if (m < 0) { m = 11; a--; } else if (m > 11) { m = 0; a++; }
+      state.mese = m;
+      if (a !== state.anno) { state.anno = a; ascoltaMov(); }
+    }
+    render();
+  },
+  filtro(el) { state.filtro = el.dataset.v; render(); },
+  vaiMese(el) { state.mese = Number(el.dataset.m); state.tab = 'riepilogo'; render(); window.scrollTo(0, 0); },
+  chiudi: chiudiDialoghi,
+
+  nuovoMov() { apriMov(null); },
+  modMov(el) { const m = state.mov.find((x) => x.id === el.dataset.id); if (m) apriMov(m); },
+  eliminaMov() {
+    const id = $('#formMov').docId.value;
+    if (!id || !confirm('Eliminare questo movimento?')) return;
+    store.remove('movimenti', id).catch(errore);
+    chiudiDialoghi(); toast('Movimento eliminato');
+  },
+
+  nuovaScad() { apriScad(null); },
+  modScad(el) { const s = state.scad.find((x) => x.id === el.dataset.id); if (s) apriScad(s); },
+  eliminaScad() {
+    const id = $('#formScad').docId.value;
+    if (!id || !confirm('Eliminare questa scadenza?')) return;
+    store.remove('scadenze', id).catch(errore);
+    chiudiDialoghi(); toast('Scadenza eliminata');
+  },
+  fattaScad(el) {
+    const s = state.scad.find((x) => x.id === el.dataset.id);
+    if (!s) return;
+    if (s.importo > 0 && confirm(`Registrare anche la spesa di ${fmt(s.importo)} nei movimenti di oggi?`)) {
+      store.add('movimenti', { tipo: 'spesa', data: oggi(), importo: s.importo, categoria: s.categoria || 'Altro', metodo: 'Bonifico', corse: 0, km: 0, note: s.titolo }).catch(errore);
+    }
+    const passo = PASSO_MESI[s.ripeti];
+    if (passo) {
+      const prossima = aggiungiMesi(s.data, passo);
+      store.update('scadenze', s.id, { data: prossima }).catch(errore);
+      toast(`Fatto. Prossima scadenza: ${dataBreve(prossima)}`);
+    } else {
+      store.update('scadenze', s.id, { fatta: true }).catch(errore);
+      toast('Scadenza completata');
+    }
+  },
+
+  csv() {
+    if (!state.mov.length) { toast('Nessun movimento da esportare'); return; }
+    scarica(`taxiconto-${state.anno}.csv`, csvAnno(), 'text/csv;charset=utf-8');
+  },
+  async backup() {
+    try {
+      const [movimenti, scadenze] = await Promise.all([store.getAll('movimenti'), store.getAll('scadenze')]);
+      scarica(`taxiconto-backup-${oggi()}.json`, JSON.stringify({ esportato: new Date().toISOString(), movimenti, scadenze, impostazioni: state.imp }, null, 2), 'application/json');
+    } catch (e) { errore(e); }
+  },
+  demo() { datiDemo(); state.tab = 'riepilogo'; render(); toast('Dati di esempio caricati'); },
+  svuota() {
+    if (!confirm('Cancellare tutti i dati salvati in questo browser?')) return;
+    ['movimenti', 'scadenze', 'impostazioni'].forEach((c) => localStorage.removeItem(`taxiconto:${c}`));
+    location.reload();
+  },
+
+  google() { store.signInGoogle().catch(erroreAuth); },
+  cambiaLogin() { state.registrazione = !state.registrazione; render(); },
+  reset() {
+    const email = $('#formLogin').email.value.trim();
+    if (!email) { toast('Scrivi la tua email e riprova'); return; }
+    store.resetPassword(email).then(() => toast('Ti abbiamo inviato una email per reimpostare la password')).catch(erroreAuth);
+  },
+  esci() { if (confirm('Vuoi uscire?')) store.signOut().catch(errore); },
+};
+
+document.addEventListener('click', (e) => {
+  if (e.target.tagName === 'DIALOG') { e.target.close(); return; } // tocco sullo sfondo
+  const el = e.target.closest('[data-a]');
+  if (el) AZIONI[el.dataset.a]?.(el);
+});
+document.addEventListener('submit', (e) => {
+  e.preventDefault();
+  FORM[e.target.id]?.(e.target);
+});
+document.addEventListener('change', (e) => {
+  if (e.target.name === 'tipo' && e.target.form?.id === 'formMov') impostaTipo(e.target.form, e.target.value);
+});
+$('#tipiScadenza').innerHTML = TIPI_SCADENZA.map((t) => `<option value="${esc(t)}">`).join('');
+
+/* ---------- Avvio ---------- */
+store.init((user) => {
+  smettiDiAscoltare();
+  state.pronto = true;
+  state.user = user;
+  if (user) ascoltaTutto();
+  render();
+}).catch((e) => {
+  console.error(e);
+  $('#app').innerHTML = `<div class="splash">Impossibile avviare l'app.<br><small>${esc(e.message)}</small></div>`;
+});

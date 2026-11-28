@@ -1,0 +1,123 @@
+// Accesso ai dati: Firebase (Auth + Firestore) se configurato,
+// altrimenti localStorage (modalità demo).
+import { firebaseConfig } from './firebase-config.js';
+
+export const isConfigured = !!firebaseConfig.apiKey;
+
+const CDN = 'https://www.gstatic.com/firebasejs/10.14.1/';
+let fb = null;   // { auth, db, A (modulo auth), F (modulo firestore) }
+let uid = null;
+
+export async function init(onUser) {
+  if (!isConfigured) {
+    uid = 'locale';
+    onUser({ uid, email: 'Modalità demo', local: true });
+    return;
+  }
+  const [appM, A, F] = await Promise.all([
+    import(CDN + 'firebase-app.js'),
+    import(CDN + 'firebase-auth.js'),
+    import(CDN + 'firebase-firestore.js'),
+  ]);
+  const app = appM.initializeApp(firebaseConfig);
+  const auth = A.getAuth(app);
+  let db;
+  try {
+    // Cache persistente: l'app funziona anche senza rete e sincronizza dopo.
+    db = F.initializeFirestore(app, {
+      localCache: F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }),
+    });
+  } catch {
+    db = F.getFirestore(app);
+  }
+  fb = { auth, db, A, F };
+  A.onAuthStateChanged(auth, (u) => {
+    uid = u ? u.uid : null;
+    onUser(u ? { uid: u.uid, email: u.email, name: u.displayName } : null);
+  });
+}
+
+/* ---------- Autenticazione ---------- */
+export const signInGoogle = () => fb.A.signInWithPopup(fb.auth, new fb.A.GoogleAuthProvider());
+export const signInEmail = (email, pw) => fb.A.signInWithEmailAndPassword(fb.auth, email, pw);
+export const signUpEmail = (email, pw) => fb.A.createUserWithEmailAndPassword(fb.auth, email, pw);
+export const resetPassword = (email) => fb.A.sendPasswordResetEmail(fb.auth, email);
+export const signOut = () => (fb ? fb.A.signOut(fb.auth) : Promise.resolve());
+
+/* ---------- Backend locale ---------- */
+const lsKey = (coll) => `taxiconto:${coll}`;
+const lsRead = (coll) => {
+  try { return JSON.parse(localStorage.getItem(lsKey(coll))) || []; } catch { return []; }
+};
+const listeners = {}; // coll -> Set(fn)
+const lsWrite = (coll, list) => {
+  localStorage.setItem(lsKey(coll), JSON.stringify(list));
+  (listeners[coll] || []).forEach((fn) => fn());
+};
+const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+
+/* ---------- Dati ---------- */
+const col = (coll) => fb.F.collection(fb.db, 'users', uid, coll);
+const ref = (coll, id) => fb.F.doc(fb.db, 'users', uid, coll, id);
+
+// Ascolta una collezione in tempo reale. range = { from, to } filtra sul campo "data" (AAAA-MM-GG).
+export function subscribe(coll, range, cb, onError) {
+  if (!fb) {
+    const emit = () => {
+      let list = lsRead(coll);
+      if (range) list = list.filter((x) => x.data >= range.from && x.data <= range.to);
+      cb(list);
+    };
+    (listeners[coll] ||= new Set()).add(emit);
+    emit();
+    return () => listeners[coll].delete(emit);
+  }
+  const { F } = fb;
+  const q = range
+    ? F.query(col(coll), F.where('data', '>=', range.from), F.where('data', '<=', range.to))
+    : col(coll);
+  return F.onSnapshot(q, (snap) => cb(snap.docs.map((d) => ({ id: d.id, ...d.data() }))), onError);
+}
+
+export function add(coll, data) {
+  if (!fb) {
+    lsWrite(coll, [...lsRead(coll), { id: newId(), ...data, creato: Date.now() }]);
+    return Promise.resolve();
+  }
+  return fb.F.addDoc(col(coll), { ...data, creato: fb.F.serverTimestamp() });
+}
+
+export function update(coll, id, data) {
+  if (!fb) {
+    lsWrite(coll, lsRead(coll).map((x) => (x.id === id ? { ...x, ...data } : x)));
+    return Promise.resolve();
+  }
+  return fb.F.updateDoc(ref(coll, id), data);
+}
+
+// Crea o aggiorna un documento con id fisso (usato per le impostazioni).
+export function set(coll, id, data) {
+  if (!fb) {
+    const list = lsRead(coll);
+    const i = list.findIndex((x) => x.id === id);
+    if (i >= 0) list[i] = { ...list[i], ...data }; else list.push({ id, ...data });
+    lsWrite(coll, list);
+    return Promise.resolve();
+  }
+  return fb.F.setDoc(ref(coll, id), data, { merge: true });
+}
+
+export function remove(coll, id) {
+  if (!fb) {
+    lsWrite(coll, lsRead(coll).filter((x) => x.id !== id));
+    return Promise.resolve();
+  }
+  return fb.F.deleteDoc(ref(coll, id));
+}
+
+// Lettura una tantum di tutta la collezione (per il backup completo).
+export async function getAll(coll) {
+  if (!fb) return lsRead(coll);
+  const snap = await fb.F.getDocs(col(coll));
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+}

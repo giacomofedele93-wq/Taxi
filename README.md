@@ -1,0 +1,74 @@
+# TaxiConto
+
+Web app per tenere sotto controllo incassi, spese e scadenze di un taxi.
+Sito statico (HTML, CSS, JavaScript senza build) pubblicabile su **GitHub Pages**, con dati e accesso gestiti da **Firebase** (Authentication + Firestore).
+
+## Cosa fa
+
+- **Riepilogo del mese**: utile, incassi, spese, andamento giornaliero, giorni lavorati, incasso medio per giorno, per corsa e per km, spese per categoria, incassi per tipo di pagamento e provenienza, obiettivo mensile.
+- **Movimenti**: inserimento rapido di incassi e spese (tasto `+`), modifica, eliminazione, filtro per tipo.
+- **Scadenze**: assicurazione, bollo, revisione, tassametro, rate, INPS… con ripetizione automatica e registrazione della spesa quando la segni come fatta.
+- **Report annuale**: tabella mese per mese, totali ed esportazione CSV per il commercialista.
+- **Altro**: obiettivo mensile, backup completo in JSON, uscita dall'account.
+
+Ogni utente vede solo i propri dati. Funziona anche senza rete: i dati si sincronizzano al ritorno della connessione.
+
+## Provarla subito (modalità demo)
+
+Finché `js/firebase-config.js` è vuoto, l'app salva i dati solo nel browser.
+
+```bash
+python3 -m http.server 8000
+```
+
+Poi apri <http://localhost:8000>. In **Altro** trovi "Carica dati di esempio".
+(Aprire `index.html` con doppio clic non funziona: serve un server locale.)
+
+## 1. Configurare Firebase
+
+1. Vai su <https://console.firebase.google.com> e crea un progetto (Google Analytics non serve).
+2. **Authentication → Inizia → Metodo di accesso**: abilita **Google** e **Email/Password**.
+3. **Firestore Database → Crea database**: modalità *produzione*, località `eur3 (Europe)`.
+4. **Firestore → Regole**: incolla il contenuto di `firestore.rules` e premi **Pubblica**.
+5. **Impostazioni progetto (ingranaggio) → Le tue app → icona `</>`**: registra un'app web e copia i valori di `firebaseConfig` dentro `js/firebase-config.js`.
+
+Le chiavi di `firebaseConfig` non sono segrete: possono stare nel repository pubblico. La protezione dei dati è data dalle regole di Firestore.
+
+## 2. Pubblicare su GitHub Pages
+
+1. Crea un repository vuoto su <https://github.com/new> (ad esempio `taxiconto`).
+2. Da questa cartella:
+
+   ```bash
+   git init -b main
+   git add .
+   git commit -m "TaxiConto"
+   git remote add origin https://github.com/TUO-UTENTE/taxiconto.git
+   git push -u origin main
+   ```
+
+3. Su GitHub: **Settings → Pages → Build and deployment → Source: Deploy from a branch**, ramo `main`, cartella `/ (root)`, **Save**.
+4. Dopo un minuto il sito è su `https://TUO-UTENTE.github.io/taxiconto/`.
+
+## 3. Autorizzare il dominio
+
+In Firebase: **Authentication → Impostazioni → Domini autorizzati → Aggiungi dominio** e inserisci `TUO-UTENTE.github.io`.
+Senza questo passaggio l'accesso con Google dà l'errore "Dominio non autorizzato".
+
+## Installarla sul telefono
+
+Apri il sito sul telefono e scegli **Aggiungi a schermata Home** (Safari: tasto Condividi; Chrome: menu ⋮). Si apre a tutto schermo come un'app.
+
+## Struttura
+
+| File | Contenuto |
+| --- | --- |
+| `index.html` | Pagina e finestre di inserimento |
+| `css/style.css` | Stile (chiaro e scuro automatico) |
+| `js/app.js` | Viste, calcoli, azioni |
+| `js/store.js` | Accesso ai dati: Firebase oppure localStorage in demo |
+| `js/firebase-config.js` | Configurazione del tuo progetto Firebase |
+| `firestore.rules` | Regole di sicurezza da pubblicare su Firestore |
+
+Dati su Firestore: `users/{uid}/movimenti`, `users/{uid}/scadenze`, `users/{uid}/impostazioni/main`.
+Categorie e metodi di pagamento si modificano in cima a `js/app.js`.

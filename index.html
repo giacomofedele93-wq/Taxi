@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>TaxiConto – incassi e spese del taxi</title>
+  <meta name="description" content="Tieni sotto controllo incassi, spese e scadenze della tua attività di taxi.">
+  <meta name="theme-color" content="#ffc400">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="TaxiConto">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="app"><div class="splash">Caricamento…</div></div>
+
+  <!-- Movimento (incasso / spesa) -->
+  <dialog id="dlgMov">
+    <form id="formMov" novalidate>
+      <h2 id="movTitolo">Nuovo movimento</h2>
+      <input type="hidden" name="docId">
+      <div class="seg" role="radiogroup" aria-label="Tipo di movimento">
+        <label><input type="radio" name="tipo" value="incasso" checked><span>Incasso</span></label>
+        <label><input type="radio" name="tipo" value="spesa"><span>Spesa</span></label>
+      </div>
+      <label class="campo grande">Importo (€)
+        <input name="importo" type="text" inputmode="decimal" placeholder="0,00" autocomplete="off" required>
+      </label>
+      <div class="riga">
+        <label class="campo">Data
+          <input name="data" type="date" required>
+        </label>
+        <label class="campo">Pagamento
+          <select name="metodo"></select>
+        </label>
+      </div>
+      <label class="campo">Categoria
+        <select name="categoria"></select>
+      </label>
+      <div class="riga" id="soloIncasso">
+        <label class="campo">N° corse <small>(facoltativo)</small>
+          <input name="corse" type="number" inputmode="numeric" min="0" step="1">
+        </label>
+        <label class="campo">Km percorsi <small>(facoltativo)</small>
+          <input name="km" type="number" inputmode="decimal" min="0" step="0.1">
+        </label>
+      </div>
+      <label class="campo">Note <small>(facoltativo)</small>
+        <input name="note" type="text" maxlength="200" autocomplete="off">
+      </label>
+      <div class="azioni">
+        <button type="button" class="btn pericolo" data-a="eliminaMov" id="btnEliminaMov" hidden>Elimina</button>
+        <span class="spazio"></span>
+        <button type="button" class="btn" data-a="chiudi">Annulla</button>
+        <button type="submit" class="btn primario">Salva</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Scadenza -->
+  <dialog id="dlgScad">
+    <form id="formScad" novalidate>
+      <h2 id="scadTitolo">Nuova scadenza</h2>
+      <input type="hidden" name="docId">
+      <label class="campo">Cosa scade
+        <input name="titolo" type="text" list="tipiScadenza" maxlength="80" required autocomplete="off" placeholder="es. Assicurazione RC">
+        <datalist id="tipiScadenza"></datalist>
+      </label>
+      <div class="riga">
+        <label class="campo">Data
+          <input name="data" type="date" required>
+        </label>
+        <label class="campo">Importo (€) <small>(facoltativo)</small>
+          <input name="importo" type="text" inputmode="decimal" placeholder="0,00" autocomplete="off">
+        </label>
+      </div>
+      <div class="riga">
+        <label class="campo">Si ripete
+          <select name="ripeti">
+            <option value="mai">Mai</option>
+            <option value="mensile">Ogni mese</option>
+            <option value="trimestrale">Ogni 3 mesi</option>
+            <option value="semestrale">Ogni 6 mesi</option>
+            <option value="annuale">Ogni anno</option>
+          </select>
+        </label>
+        <label class="campo">Categoria di spesa
+          <select name="categoria"></select>
+        </label>
+      </div>
+      <label class="campo">Note <small>(facoltativo)</small>
+        <input name="note" type="text" maxlength="200" autocomplete="off">
+      </label>
+      <div class="azioni">
+        <button type="button" class="btn pericolo" data-a="eliminaScad" id="btnEliminaScad" hidden>Elimina</button>
+        <span class="spazio"></span>
+        <button type="button" class="btn" data-a="chiudi">Annulla</button>
+        <button type="submit" class="btn primario">Salva</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
