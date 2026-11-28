@@ -61,7 +61,7 @@ L'app non permette di creare nuovi account dalla schermata di accesso. Per blocc
 
 1. **Authentication → Impostazioni → Azioni utente**: togli la spunta da **Abilita creazione (registrazione)** e salva. Nessuno potrà più creare un account, nemmeno con Google.
 2. **Authentication → Utenti**: copia il tuo **UID utente** ed elimina eventuali altri account.
-3. **Firestore → Regole**: incolla `firestore.rules` mettendo il tuo UID al posto di `INCOLLA_QUI_IL_TUO_UID`, poi **Pubblica**.
+3. **Firestore → Regole**: incolla `firestore.rules` (contiene già l'UID del proprietario), poi **Pubblica**.
 
 ## Installarla sul telefono
 

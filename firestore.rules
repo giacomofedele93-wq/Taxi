@@ -5,7 +5,7 @@ service cloud.firestore {
     // Sostituisci il valore qui sotto con il tuo UID, che trovi nella console
     // Firebase in Authentication > Utenti, colonna "UID utente".
     function proprietario() {
-      return request.auth != null && request.auth.uid == 'INCOLLA_QUI_IL_TUO_UID';
+      return request.auth != null && request.auth.uid == 'pO1lxTf0hIgxfIJGfZEPRisbcJk1';
     }
     match /users/{uid}/{document=**} {
       allow read, write: if proprietario() && request.auth.uid == uid;
