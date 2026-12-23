@@ -1,14 +1,19 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Accesso riservato a un solo account: quello del proprietario.
-    // Sostituisci il valore qui sotto con il tuo UID, che trovi nella console
-    // Firebase in Authentication > Utenti, colonna "UID utente".
-    function proprietario() {
-      return request.auth != null && request.auth.uid == 'pO1lxTf0hIgxfIJGfZEPRisbcJk1';
+    // Accesso riservato agli account elencati qui sotto.
+    // Per autorizzare una persona aggiungi il suo UID alla lista: lo trovi nella
+    // console Firebase in Authentication > Utenti, colonna "UID utente".
+    function autorizzato() {
+      return request.auth != null && request.auth.uid in [
+        'pO1lxTf0hIgxfIJGfZEPRisbcJk1', // proprietario
+        'sUpSlooFOgT9rxLG037mwyDhnHo1'  // secondo utilizzatore
+      ];
     }
+    // Ognuno legge e scrive solo sotto il proprio users/{uid}:
+    // i dati di un account non sono visibili agli altri.
     match /users/{uid}/{document=**} {
-      allow read, write: if proprietario() && request.auth.uid == uid;
+      allow read, write: if autorizzato() && request.auth.uid == uid;
     }
   }
 }

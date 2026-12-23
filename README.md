@@ -11,7 +11,7 @@ Sito statico (HTML, CSS, JavaScript senza build) pubblicabile su **GitHub Pages*
 - **Report annuale**: tabella mese per mese, totali ed esportazione CSV per il commercialista.
 - **Altro**: obiettivo mensile, backup completo in JSON, uscita dall'account.
 
-L'accesso è riservato al proprietario (vedi sotto). Funziona anche senza rete: i dati si sincronizzano al ritorno della connessione.
+L'accesso è riservato agli account autorizzati (vedi sotto); ognuno vede solo i propri dati. Funziona anche senza rete: i dati si sincronizzano al ritorno della connessione.
 
 ## Provarla subito (modalità demo)
 
@@ -55,13 +55,23 @@ Le chiavi di `firebaseConfig` non sono segrete: possono stare nel repository pub
 In Firebase: **Authentication → Impostazioni → Domini autorizzati → Aggiungi dominio** e inserisci `TUO-UTENTE.github.io`.
 Senza questo passaggio l'accesso con Google dà l'errore "Dominio non autorizzato".
 
-## Accesso riservato a un solo account
+## Accesso riservato agli account autorizzati
 
 L'app non permette di creare nuovi account dalla schermata di accesso. Per bloccare davvero gli altri:
 
 1. **Authentication → Impostazioni → Azioni utente**: togli la spunta da **Abilita creazione (registrazione)** e salva. Nessuno potrà più creare un account, nemmeno con Google.
-2. **Authentication → Utenti**: copia il tuo **UID utente** ed elimina eventuali altri account.
-3. **Firestore → Regole**: incolla `firestore.rules` (contiene già l'UID del proprietario), poi **Pubblica**.
+2. **Authentication → Utenti**: copia il tuo **UID utente** ed elimina eventuali account che non riconosci.
+3. **Firestore → Regole**: incolla `firestore.rules` (contiene la lista degli UID autorizzati), poi **Pubblica**.
+
+### Aggiungere un'altra persona
+
+Ogni account ha i propri dati, separati da quelli degli altri (`users/{uid}/…`): chi entra per la prima volta parte da zero.
+
+1. **Authentication → Utenti → Aggiungi utente**: inserisci email e una password provvisoria della persona.
+2. Copia il suo **UID utente** dalla lista.
+3. In `firestore.rules` aggiungi l'UID alla lista di `autorizzato()`, separato da una virgola.
+4. **Firestore → Regole**: incolla il file aggiornato e **Pubblica**.
+5. La persona entra con email e password; con **Password dimenticata?** può sceglierne una sua.
 
 ## Installarla sul telefono
 
