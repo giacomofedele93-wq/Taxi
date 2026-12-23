@@ -11,7 +11,9 @@ const CAT_SPESE = [
   'Rata / leasing auto', 'Contributi INPS', 'Tasse e imposte', 'Commercialista',
   'Telefono e internet', 'Multe', 'Altro',
 ];
-const METODI = ['Contanti', 'POS / carta', 'App', 'Bonifico'];
+// Tipi di pagamento: le spese usano solo quelli di base, gli incassi anche app e voucher.
+const METODI_SPESE = ['Contanti', 'POS / carta', 'Bonifico'];
+const METODI_INCASSI = ['Contanti', 'POS / carta', 'itTaxi', 'Voucher', 'Uber', 'Freenow', 'Bolt', 'Bonifico'];
 const TIPI_SCADENZA = [
   'Assicurazione RC', 'Bollo auto', 'Revisione', 'Verifica tassametro', 'Tagliando',
   'Rinnovo patente / KB', 'Rata auto', 'Contributi INPS', 'F24 / tasse', 'Quota radiotaxi',
@@ -60,7 +62,7 @@ function toast(msg) {
 const errore = (e) => {
   console.error(e);
   if (e?.code === 'permission-denied' && !state.user?.local) {
-    // Le regole di Firestore ammettono solo l'account del proprietario.
+    // Le regole di Firestore ammettono solo gli account autorizzati.
     state.msgLogin = `L'account ${state.user?.email || ''} non è autorizzato a usare l'app. UID: ${state.user?.uid}`;
     store.signOut();
     return;
@@ -90,7 +92,7 @@ const adesso = new Date();
 const state = {
   pronto: false, user: null, tab: 'riepilogo',
   anno: adesso.getFullYear(), mese: adesso.getMonth(),
-  mov: [], scad: [], imp: {}, filtro: 'tutti', msgLogin: '',
+  mov: [], scad: [], imp: {}, filtro: 'tutti', filtroMetodo: '', msgLogin: '',
 };
 let unsubMov = null;
 let unsubAltri = [];
@@ -230,9 +232,15 @@ function vistaRiepilogo() {
 
 function vistaMovimenti() {
   const tutti = movMese();
+  // Il filtro per tipo di pagamento vale solo per gli incassi.
+  const perMetodo = state.filtro === 'incasso' ? state.filtroMetodo : '';
   const mov = tutti.filter((m) => state.filtro === 'tutti' || m.tipo === state.filtro)
+    .filter((m) => !perMetodo || m.metodo === perMetodo)
     .sort((a, b) => b.data.localeCompare(a.data) || (b.creato?.seconds ?? b.creato ?? 0) - (a.creato?.seconds ?? a.creato ?? 0));
   const chip = (v, t) => `<button class="chip${state.filtro === v ? ' attivo' : ''}" data-a="filtro" data-v="${v}">${t}</button>`;
+  const chipMetodo = (v, t) => `<button class="chip${perMetodo === v ? ' attivo' : ''}" data-a="filtroMetodo" data-v="${esc(v)}">${esc(t)}</button>`;
+  // Oltre ai tipi previsti, mostra quelli usati in passato e ancora presenti nel mese (es. "App").
+  const metodi = [...new Set([...METODI_INCASSI, ...tutti.filter((m) => m.tipo === 'incasso' && m.metodo).map((m) => m.metodo)])];
   const giorni = [];
   mov.forEach((m) => {
     const ultimo = giorni[giorni.length - 1];
@@ -240,6 +248,8 @@ function vistaMovimenti() {
   });
   return `
     <div class="chips">${chip('tutti', 'Tutti')}${chip('incasso', 'Incassi')}${chip('spesa', 'Spese')}</div>
+    ${state.filtro === 'incasso' ? `<div class="chips scorri">${chipMetodo('', 'Tutti i pagamenti')}${metodi.map((v) => chipMetodo(v, v)).join('')}</div>
+    <p class="totale-filtro"><span>${perMetodo ? `Incassi ${esc(perMetodo)}` : 'Totale incassi'} · ${mov.length} ${mov.length === 1 ? 'voce' : 'voci'}</span><b class="verde">${fmt(somma(mov))}</b></p>` : ''}
     ${giorni.length ? giorni.map((g) => {
       const saldo = somma(g.voci.filter((m) => m.tipo === 'incasso')) - somma(g.voci.filter((m) => m.tipo === 'spesa'));
       return `<section class="card giorno">
@@ -251,7 +261,7 @@ function vistaMovimenti() {
             <span class="mov-importo ${m.tipo === 'incasso' ? 'verde' : 'rosso'}">${m.tipo === 'incasso' ? '+' : '−'}${fmt(m.importo)}</span>
           </button></li>`).join('')}</ul>
       </section>`;
-    }).join('') : `<section class="card vuoto-grande"><p>Nessun movimento${state.filtro !== 'tutti' ? ' di questo tipo' : ''} a ${MESI[state.mese].toLowerCase()} ${state.anno}.</p></section>`}`;
+    }).join('') : `<section class="card vuoto-grande"><p>Nessun movimento${state.filtro !== 'tutti' ? ' di questo tipo' : ''}${perMetodo ? ` (${esc(perMetodo)})` : ''} a ${MESI[state.mese].toLowerCase()} ${state.anno}.</p></section>`}`;
 }
 
 function vistaScadenze() {
@@ -335,7 +345,7 @@ function vistaLogin() {
   return `<div class="login">
     <div class="login-card">
       <div class="logo grande"><span>TAXI</span>Conto</div>
-      <p class="nota">Incassi, spese e scadenze del tuo taxi sempre sotto controllo. Accesso riservato al proprietario.</p>
+      <p class="nota">Incassi, spese e scadenze del tuo taxi sempre sotto controllo. Accesso riservato agli account autorizzati.</p>
       <button class="btn google" data-a="google">
         <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.2C12.4 13.7 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.2 5.500-4.800 7.200l7.6 5.900c4.500-4.100 7-10.200 7-17.600z"/><path fill="#FBBC05" d="M10.500 28.600c-.5-1.500-.8-3-.8-4.600s.3-3.100.8-4.600l-7.900-6.200C.9 16.500 0 20.100 0 24s.9 7.500 2.600 10.800l7.900-6.200z"/><path fill="#34A853" d="M24 48c6.500 0 11.900-2.100 15.900-5.800l-7.600-5.900c-2.100 1.400-4.900 2.300-8.300 2.300-6.300 0-11.600-4.200-13.500-9.900l-7.900 6.200C6.500 42.600 14.600 48 24 48z"/></svg>
         Accedi con Google
@@ -381,7 +391,9 @@ function render() {
 /* ---------- Finestre di inserimento ---------- */
 function impostaTipo(form, tipo, categoria, metodo) {
   form.categoria.innerHTML = opzioni(tipo === 'incasso' ? CAT_INCASSI : CAT_SPESE, categoria);
-  form.metodo.innerHTML = opzioni(METODI, metodo);
+  const metodi = tipo === 'incasso' ? METODI_INCASSI : METODI_SPESE;
+  // Un movimento vecchio può avere un tipo non più in elenco: lo si conserva.
+  form.metodo.innerHTML = opzioni(metodo && !metodi.includes(metodo) ? [...metodi, metodo] : metodi, metodo);
   $('#soloIncasso').hidden = tipo !== 'incasso';
 }
 
@@ -535,6 +547,7 @@ const AZIONI = {
     render();
   },
   filtro(el) { state.filtro = el.dataset.v; render(); },
+  filtroMetodo(el) { state.filtroMetodo = el.dataset.v; render(); },
   vaiMese(el) { state.mese = Number(el.dataset.m); state.tab = 'riepilogo'; render(); window.scrollTo(0, 0); },
   chiudi: chiudiDialoghi,
 

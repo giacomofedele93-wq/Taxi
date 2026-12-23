@@ -115,6 +115,12 @@ i.giallo { background: var(--giallo); }
 .chips { display: flex; gap: 8px; margin-bottom: 14px; }
 .chip { border: 1px solid var(--bordo); background: var(--carta); border-radius: 99px; padding: 8px 16px; font-size: .9rem; }
 .chip.attivo { background: var(--inchiostro); color: #fff; border-color: var(--inchiostro); }
+/* Tema scuro: il fondo inchiostro si confonde con la pagina, quindi il filtro attivo usa il giallo. */
+@media (prefers-color-scheme: dark) { .chip.attivo { background: var(--giallo); color: #16181d; border-color: var(--giallo); } }
+.chips.scorri { overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.chips.scorri::-webkit-scrollbar { display: none; }
+.chips.scorri .chip { flex: none; white-space: nowrap; }
+.totale-filtro { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 0 4px 14px; font-size: .95rem; }
 .giorno { padding-bottom: 6px; }
 .giorno h2 { font-size: .88rem; text-transform: capitalize; margin-bottom: 4px; }
 .giorno h2 span:last-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
