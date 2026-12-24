@@ -8,7 +8,8 @@ Sito statico (HTML, CSS, JavaScript senza build) pubblicabile su **GitHub Pages*
 - **Riepilogo del mese**: utile, incassi, spese, andamento giornaliero, giorni lavorati, incasso medio per giorno, per corsa e per km, spese per categoria, incassi per tipo di pagamento e provenienza, obiettivo mensile.
 - **Movimenti**: inserimento rapido di incassi e spese (tasto `+`), modifica, eliminazione, filtro per tipo.
 - **Scadenze**: assicurazione, bollo, revisione, tassametro, rate, INPS… con ripetizione automatica e registrazione della spesa quando la segni come fatta.
-- **Report annuale**: tabella mese per mese, totali ed esportazione CSV per il commercialista.
+- **Report**: per giorno, mese, trimestre o anno, con totali, commissioni ed esportazione in PDF (prima pagina di riepilogo, poi l'elenco dei movimenti), Excel e CSV.
+- **Commissioni**: percentuale per tipo di pagamento (Altro → Commissioni), calcolata sugli incassi nel report.
 - **Altro**: obiettivo mensile, backup completo in JSON, uscita dall'account.
 
 L'accesso è riservato agli account autorizzati (vedi sotto); ognuno vede solo i propri dati. Funziona anche senza rete: i dati si sincronizzano al ritorno della connessione.
@@ -89,6 +90,7 @@ Apri il sito sul telefono e scegli **Aggiungi a schermata Home** (Safari: tasto 
 | `css/style.css` | Stile (chiaro e scuro automatico) |
 | `js/app.js` | Viste, calcoli, azioni |
 | `js/store.js` | Accesso ai dati: Firebase oppure localStorage in demo |
+| `js/report.js` | Calcoli del report ed esportazione PDF / Excel / CSV (librerie jsPDF e SheetJS caricate da cdnjs alla prima esportazione) |
 | `js/firebase-config.js` | Configurazione del tuo progetto Firebase |
 | `firestore.rules` | Regole di sicurezza da pubblicare su Firestore |
 

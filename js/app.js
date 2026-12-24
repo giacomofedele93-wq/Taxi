@@ -1,4 +1,5 @@
 import * as store from './store.js';
+import { calcola, creaPdf, creaExcel, creaCsv } from './report.js';
 
 /* ---------- Costanti ---------- */
 const CAT_INCASSI = [
@@ -14,6 +15,8 @@ const CAT_SPESE = [
 // Tipi di pagamento: le spese usano solo quelli di base, gli incassi anche app e voucher.
 const METODI_SPESE = ['Contanti', 'POS / carta', 'Bonifico'];
 const METODI_INCASSI = ['Contanti', 'POS / carta', 'itTaxi', 'Voucher', 'Uber', 'Freenow', 'Bolt', 'Bonifico'];
+// Tipi di pagamento per cui si può impostare una percentuale di commissione.
+const METODI_COMMISSIONE = METODI_INCASSI.filter((m) => m !== 'Contanti');
 // Account di sviluppo: vedono i comandi per caricare e cancellare dati finti.
 // Devono comparire anche nella lista di firestore.rules.
 const UID_SVILUPPO = ['kUV38OAl97fKsX176zpc78RkFI93'];
@@ -97,6 +100,8 @@ const state = {
   anno: adesso.getFullYear(), mese: adesso.getMonth(),
   // Riepilogo: periodo mostrato (giorno, mese, trimestre, anno) e giorno scelto.
   vista: 'giorno', giorno: oggi(),
+  // Report: periodo mostrato ed esportato.
+  vistaReport: 'anno',
   mov: [], scad: [], imp: {}, filtro: 'tutti', filtroMetodo: '', msgLogin: '',
 };
 let unsubMov = null;
@@ -130,12 +135,15 @@ const trimestre = () => Math.floor(state.mese / 3);
 const meseDi = (m) => Number(m.data.slice(5, 7)) - 1;
 
 // Movimenti del periodo scelto nel riepilogo.
-function movPeriodo() {
-  if (state.vista === 'giorno') return state.mov.filter((m) => m.data === state.giorno);
-  if (state.vista === 'trimestre') return state.mov.filter((m) => Math.floor(meseDi(m) / 3) === trimestre());
-  if (state.vista === 'anno') return state.mov;
+function movPeriodo(vista = state.vista) {
+  if (vista === 'giorno') return state.mov.filter((m) => m.data === state.giorno);
+  if (vista === 'trimestre') return state.mov.filter((m) => Math.floor(meseDi(m) / 3) === trimestre());
+  if (vista === 'anno') return state.mov;
   return movMese();
 }
+
+// Periodo usato dalla scheda aperta: quello scelto nel riepilogo o nel report, il mese altrove.
+const vistaCorrente = () => (state.tab === 'report' ? state.vistaReport : state.tab === 'riepilogo' ? state.vista : 'mese');
 
 // Tiene il giorno scelto dentro il mese mostrato: oggi se possibile, altrimenti il primo del mese.
 function allineaGiorno() {
@@ -151,13 +159,23 @@ function vaiA(anno, mese) {
 }
 
 function etichettaPeriodo() {
-  if (state.tab === 'report') return state.anno;
-  if (state.tab === 'riepilogo') {
-    if (state.vista === 'giorno') return state.giorno === oggi() ? 'Oggi' : parseYmd(state.giorno).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' });
-    if (state.vista === 'trimestre') return `${trimestre() + 1}° trim. ${state.anno}`;
-    if (state.vista === 'anno') return state.anno;
-  }
+  const v = vistaCorrente();
+  if (v === 'giorno') return state.giorno === oggi() ? 'Oggi' : parseYmd(state.giorno).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' });
+  if (v === 'trimestre') return `${trimestre() + 1}° trim. ${state.anno}`;
+  if (v === 'anno') return state.anno;
   return `${MESI[state.mese]} ${state.anno}`;
+}
+
+// Nomi del periodo del report: per i titoli, per il riquadro principale e per il nome dei file.
+function periodoReport() {
+  const v = state.vistaReport, t = trimestre() + 1;
+  if (v === 'giorno') return {
+    nome: parseYmd(state.giorno).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' }),
+    kpi: state.giorno === oggi() ? 'Saldo di oggi' : `Saldo di ${giornoLungo(state.giorno)}`, file: state.giorno,
+  };
+  if (v === 'mese') return { nome: `${MESI[state.mese]} ${state.anno}`, kpi: `Utile di ${MESI[state.mese].toLowerCase()}`, file: prefMese() };
+  if (v === 'trimestre') return { nome: `${t}° trimestre ${state.anno}`, kpi: `Utile ${t}° trimestre ${state.anno}`, file: `${state.anno}-T${t}` };
+  return { nome: String(state.anno), kpi: `Utile ${state.anno}`, file: String(state.anno) };
 }
 
 function perChiave(lista, chiave) {
@@ -352,39 +370,66 @@ function vistaScadenze() {
 }
 
 function vistaReport() {
-  const righe = MESI.map((nome, i) => {
+  const v = state.vistaReport, p = periodoReport();
+  const tassi = state.imp.commissioni || {};
+  const r = calcola(movPeriodo(v), tassi);
+  const chip = (id, nome) => `<button class="chip${v === id ? ' attivo' : ''}" data-a="vistaReport" data-v="${id}">${nome}</button>`;
+
+  // Mese per mese: solo per trimestre e anno.
+  const primo = v === 'trimestre' ? trimestre() * 3 : 0;
+  const righe = (v === 'anno' || v === 'trimestre' ? MESI.slice(primo, primo + (v === 'anno' ? 12 : 3)) : []).map((nome, k) => {
+    const i = primo + k;
     const mm = state.mov.filter((m) => m.data.startsWith(`${state.anno}-${pad(i + 1)}`));
     const inc = somma(mm.filter((m) => m.tipo === 'incasso'));
     const sp = somma(mm.filter((m) => m.tipo === 'spesa'));
     return { nome, i, inc, sp, vuoto: !mm.length };
   });
-  const tInc = righe.reduce((t, r) => t + r.inc, 0), tSp = righe.reduce((t, r) => t + r.sp, 0);
-  const attivi = righe.filter((r) => !r.vuoto).length;
+  const attivi = righe.filter((x) => !x.vuoto).length;
+  const sotto = attivi ? `Media ${fmt(r.saldo / attivi)} al mese su ${attivi} ${attivi === 1 ? 'mese' : 'mesi'}`
+    : r.tInc ? `Margine ${num((r.saldo / r.tInc) * 100)}% sugli incassi` : r.righe.length ? '' : 'Nessun dato';
+
   return `
+    <div class="chips segmenti">${chip('giorno', 'Giorno')}${chip('mese', 'Mese')}${chip('trimestre', 'Trimestre')}${chip('anno', 'Anno')}</div>
     <section class="kpi">
-      <div class="kpi-principale ${tInc - tSp >= 0 ? 'pos' : 'neg'}">
-        <span>Utile ${state.anno}</span><strong>${fmt(tInc - tSp)}</strong>
-        <small>${attivi ? `Media ${fmt((tInc - tSp) / attivi)} al mese su ${attivi} ${attivi === 1 ? 'mese' : 'mesi'}` : 'Nessun dato'}</small>
+      <div class="kpi-principale ${r.saldo >= 0 ? 'pos' : 'neg'}">
+        <span>${p.kpi}</span><strong>${fmt(r.saldo)}</strong>
+        <small>${sotto}</small>
       </div>
-      <div class="kpi-box"><span>Incassi</span><strong class="verde">${fmt(tInc)}</strong></div>
-      <div class="kpi-box"><span>Spese</span><strong class="rosso">${fmt(tSp)}</strong></div>
+      <div class="kpi-box"><span>Incassi</span><strong class="verde">${fmt(r.tInc)}</strong></div>
+      <div class="kpi-box"><span>Spese</span><strong class="rosso">${fmt(r.tSp)}</strong></div>
+      <div class="kpi-box"><span>Commissioni</span><strong class="rosso">${fmt(r.tComm)}</strong></div>
+      <div class="kpi-box"><span>Dopo le commissioni</span><strong class="${r.netto >= 0 ? 'verde' : 'rosso'}">${fmt(r.netto)}</strong></div>
     </section>
-    <section class="card">
+    ${righe.length ? `<section class="card">
       <h2>Mese per mese</h2>
       <div class="tabella-wrap"><table>
         <thead><tr><th>Mese</th><th>Incassi</th><th>Spese</th><th>Utile</th></tr></thead>
-        <tbody>${righe.map((r) => `<tr class="${r.vuoto ? 'spento' : ''}" data-a="vaiMese" data-m="${r.i}">
-          <td>${r.nome}</td><td>${r.vuoto ? '–' : fmt(r.inc)}</td><td>${r.vuoto ? '–' : fmt(r.sp)}</td>
-          <td class="${r.inc - r.sp >= 0 ? 'verde' : 'rosso'}">${r.vuoto ? '–' : fmt(r.inc - r.sp)}</td></tr>`).join('')}</tbody>
-        <tfoot><tr><td>Totale</td><td>${fmt(tInc)}</td><td>${fmt(tSp)}</td><td>${fmt(tInc - tSp)}</td></tr></tfoot>
+        <tbody>${righe.map((x) => `<tr class="${x.vuoto ? 'spento' : ''}" data-a="vaiMese" data-m="${x.i}">
+          <td>${x.nome}</td><td>${x.vuoto ? '–' : fmt(x.inc)}</td><td>${x.vuoto ? '–' : fmt(x.sp)}</td>
+          <td class="${x.inc - x.sp >= 0 ? 'verde' : 'rosso'}">${x.vuoto ? '–' : fmt(x.inc - x.sp)}</td></tr>`).join('')}</tbody>
+        <tfoot><tr><td>Totale</td><td>${fmt(r.tInc)}</td><td>${fmt(r.tSp)}</td><td>${fmt(r.saldo)}</td></tr></tfoot>
       </table></div>
+    </section>` : ''}
+    <section class="card">
+      <h2>Incassi per tipo di pagamento</h2>
+      ${r.metodi.length ? `<div class="tabella-wrap"><table class="fissa">
+        <thead><tr><th>Tipo</th><th>Incassi</th><th>%</th><th>Commissione</th></tr></thead>
+        <tbody>${r.metodi.map((m) => `<tr><td>${esc(m.nome)}</td><td>${fmt(m.importo)}</td><td>${num(m.quota)}%</td>
+          <td>${m.tasso ? `${fmt(m.comm)} <small>${num(m.tasso, 2)}%</small>` : '–'}</td></tr>`).join('')}</tbody>
+        <tfoot><tr><td>Totale</td><td>${fmt(r.tInc)}</td><td></td><td>${fmt(r.tComm)}</td></tr></tfoot>
+      </table></div>` : '<p class="vuoto">Nessun dato nel periodo.</p>'}
+      ${Object.values(tassi).some((t) => t > 0) ? '' : '<p class="nota">Per calcolare le commissioni imposta le percentuali in <b>Altro → Commissioni</b>.</p>'}
     </section>
-    <section class="card"><h2>Spese ${state.anno} per categoria</h2>${barre(perChiave(state.mov.filter((m) => m.tipo === 'spesa'), 'categoria'), 'sp')}</section>
-    <section class="card"><h2>Incassi ${state.anno} per provenienza</h2>${barre(perChiave(state.mov.filter((m) => m.tipo === 'incasso'), 'categoria'), 'inc')}</section>
+    <section class="card"><h2>Spese per categoria</h2>${barre(r.spese.map((c) => [c.nome, c.importo]), 'sp')}</section>
+    <section class="card"><h2>Incassi per provenienza</h2>${barre(r.provenienza.map((c) => [c.nome, c.importo]), 'inc')}</section>
     <section class="card">
       <h2>Esporta</h2>
-      <p class="nota">Scarica i movimenti del ${state.anno} in formato CSV (si apre con Excel) da dare al commercialista.</p>
-      <button class="btn" data-a="csv">Scarica CSV ${state.anno}</button>
+      <p class="nota">Report di <b>${esc(p.nome)}</b>: il PDF ha una prima pagina di riepilogo e poi l'elenco dei movimenti; Excel e CSV contengono l'elenco dei movimenti.</p>
+      <div class="bottoni">
+        <button class="btn primario" data-a="esporta" data-f="pdf">Scarica PDF</button>
+        <button class="btn" data-a="esporta" data-f="xlsx">Scarica Excel</button>
+        <button class="btn" data-a="esporta" data-f="csv">CSV</button>
+      </div>
     </section>`;
 }
 
@@ -401,6 +446,15 @@ function vistaAltro() {
       <form id="formObiettivo" class="riga-form">
         <input name="obiettivo" type="text" inputmode="decimal" placeholder="es. 4000" value="${state.imp.obiettivo ? String(state.imp.obiettivo).replace('.', ',') : ''}">
         <button class="btn primario" type="submit">Salva</button>
+      </form>
+    </section>
+    <section class="card">
+      <h2>Commissioni</h2>
+      <p class="nota">Percentuale trattenuta su ogni incasso, per tipo di pagamento. Serve a calcolare le commissioni nel report; lascia vuoto se non ce ne sono.</p>
+      <form id="formCommissioni">
+        <div class="griglia-comm">${METODI_COMMISSIONE.map((m) => `<label class="campo">${esc(m)} %
+          <input name="c_${esc(m)}" type="text" inputmode="decimal" placeholder="0" value="${state.imp.commissioni?.[m] ? String(state.imp.commissioni[m]).replace('.', ',') : ''}"></label>`).join('')}</div>
+        <button class="btn primario" type="submit">Salva commissioni</button>
       </form>
     </section>
     <section class="card">
@@ -556,6 +610,18 @@ const FORM = {
     toast(v ? 'Obiettivo salvato' : 'Obiettivo rimosso');
   },
 
+  formCommissioni(f) {
+    const commissioni = {};
+    for (const m of METODI_COMMISSIONE) {
+      const testo = f[`c_${m}`].value.trim();
+      const v = testo ? parseImporto(testo.replace('%', '')) : 0;
+      if (Number.isNaN(v) || v < 0 || v > 100) { toast(`Percentuale non valida per ${m}`); f[`c_${m}`].focus(); return; }
+      commissioni[m] = v;
+    }
+    store.set('impostazioni', 'main', { commissioni }).catch(errore);
+    toast('Commissioni salvate');
+  },
+
   formLogin(f) {
     store.signInEmail(f.email.value.trim(), f.password.value).catch(erroreAuth);
   },
@@ -583,16 +649,6 @@ const erroreAuth = (e) => {
   const el = $('#msgLogin');
   if (el) { el.textContent = state.msgLogin; el.hidden = false; }
 };
-
-function csvAnno() {
-  const campo = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const dec = (n) => (n ? String(n).replace('.', ',') : '');
-  const righe = [...state.mov].sort((a, b) => a.data.localeCompare(b.data)).map((m) => [
-    m.data.split('-').reverse().join('/'), m.tipo === 'incasso' ? 'Incasso' : 'Spesa', campo(m.categoria), campo(m.metodo),
-    m.tipo === 'incasso' ? dec(m.importo) : '', m.tipo === 'spesa' ? dec(m.importo) : '', m.corse || '', dec(m.km), campo(m.note),
-  ].join(';'));
-  return '﻿' + ['Data;Tipo;Categoria;Pagamento;Incasso;Spesa;Corse;Km;Note', ...righe].join('\r\n');
-}
 
 const sviluppo = () => !!state.user && UID_SVILUPPO.includes(state.user.uid);
 
@@ -630,9 +686,8 @@ const AZIONI = {
   tab(el) { state.tab = el.dataset.t; render(); window.scrollTo(0, 0); },
   periodo(el) {
     const d = Number(el.dataset.d);
-    // Il passo dipende da cosa si sta guardando: anno nel report, mese nei movimenti,
-    // il periodo scelto nel riepilogo.
-    const passo = state.tab === 'report' ? 'anno' : state.tab === 'riepilogo' ? state.vista : 'mese';
+    // Il passo dipende dal periodo scelto nella scheda aperta (mese nei movimenti).
+    const passo = vistaCorrente();
     if (passo === 'giorno') {
       const g = parseYmd(state.giorno);
       g.setDate(g.getDate() + d);
@@ -645,6 +700,7 @@ const AZIONI = {
     render();
   },
   vista(el) { state.vista = el.dataset.v; allineaGiorno(); render(); },
+  vistaReport(el) { state.vistaReport = el.dataset.v; allineaGiorno(); render(); },
   filtro(el) { state.filtro = el.dataset.v; render(); },
   filtroMetodo(el) { state.filtroMetodo = el.dataset.v; render(); },
   vaiMese(el) { state.mese = Number(el.dataset.m); state.vista = 'mese'; allineaGiorno(); state.tab = 'riepilogo'; render(); window.scrollTo(0, 0); },
@@ -684,9 +740,18 @@ const AZIONI = {
     }
   },
 
-  csv() {
-    if (!state.mov.length) { toast('Nessun movimento da esportare'); return; }
-    scarica(`taxiconto-${state.anno}.csv`, csvAnno(), 'text/csv;charset=utf-8');
+  async esporta(el) {
+    const p = periodoReport();
+    const r = calcola(movPeriodo(state.vistaReport), state.imp.commissioni || {});
+    if (!r.righe.length) { toast('Nessun movimento da esportare'); return; }
+    const meta = { titolo: p.nome, generato: new Date().toLocaleDateString('it-IT'), account: state.user.local ? '' : state.user.email };
+    const nome = `taxiconto-${p.file}`;
+    try {
+      if (el.dataset.f === 'csv') { scarica(`${nome}.csv`, creaCsv(r), 'text/csv;charset=utf-8'); return; }
+      toast('Preparo il file…');
+      if (el.dataset.f === 'pdf') scarica(`${nome}.pdf`, await creaPdf(r, meta), 'application/pdf');
+      else scarica(`${nome}.xlsx`, await creaExcel(r, meta), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    } catch (e) { console.error(e); toast(e.message || 'Esportazione non riuscita'); }
   },
   async backup() {
     try {
