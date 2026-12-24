@@ -9,7 +9,7 @@ Sito statico (HTML, CSS, JavaScript senza build) pubblicabile su **GitHub Pages*
 - **Movimenti**: inserimento rapido di incassi e spese (tasto `+`), modifica, eliminazione, filtro per tipo.
 - **Scadenze**: assicurazione, bollo, revisione, tassametro, rate, INPS… con ripetizione automatica e registrazione della spesa quando la segni come fatta.
 - **Report**: per giorno, mese, trimestre o anno, con totali, commissioni ed esportazione in PDF (prima pagina di riepilogo, poi l'elenco dei movimenti), Excel e CSV.
-- **Commissioni**: percentuale per tipo di pagamento (Altro → Commissioni), calcolata sugli incassi nel report.
+- **Tipi di pagamento**: ogni account gestisce i propri in Altro → Tipi di pagamento (aggiungi, togli, riordina), con la percentuale di commissione calcolata sugli incassi nel report.
 - **Altro**: obiettivo mensile, backup completo in JSON, uscita dall'account.
 
 L'accesso è riservato agli account autorizzati (vedi sotto); ognuno vede solo i propri dati. Funziona anche senza rete: i dati si sincronizzano al ritorno della connessione.

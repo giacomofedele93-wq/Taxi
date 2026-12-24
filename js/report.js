@@ -155,7 +155,7 @@ export async function creaPdf(r, meta) {
   }, [1, 2, 3, 4, 5, 6]);
   if (y < 280) {
     doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(...TENUE);
-    doc.text('Commissioni calcolate sulle entrate con le percentuali impostate in Altro > Commissioni.', L, y + 4);
+    doc.text('Commissioni calcolate sulle entrate con le percentuali impostate in Altro > Tipi di pagamento.', L, y + 4);
     y += 3;
   }
 

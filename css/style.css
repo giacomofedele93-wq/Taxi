@@ -162,7 +162,15 @@ table.fissa tbody tr { cursor: default; }
 td small { color: var(--tenue); font-weight: 400; }
 .bottoni { display: flex; flex-wrap: wrap; gap: 8px; }
 .card .bottoni .btn + .btn { margin-left: 0; }
-.griglia-comm { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; margin-bottom: 14px; }
+.metodi { list-style: none; margin: 0 0 14px; padding: 0; }
+.metodi li { display: flex; align-items: center; gap: 6px; padding: 7px 0; border-bottom: 1px solid var(--bordo); }
+.metodo-nome { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.metodo-perc { display: flex; align-items: center; gap: 4px; color: var(--tenue); font-size: .9rem; }
+.metodo-perc input { width: 4.2em; padding: 7px 8px; text-align: right; border: 1px solid var(--bordo); border-radius: 8px; background: var(--carta); color: inherit; font: inherit; }
+.metodo-perc input:focus { outline: 2px solid var(--giallo); outline-offset: 1px; }
+.metodi .btn.mini { padding: 6px 10px; }
+.metodi .btn:disabled { opacity: .35; }
+.card .metodi .btn + .btn { margin-left: 0; }
 
 /* Pulsanti */
 .btn { border: 1px solid var(--bordo); background: var(--carta); border-radius: 10px; padding: 11px 16px; font-weight: 600; }

@@ -13,11 +13,11 @@ const CAT_SPESE = [
   'Rata / leasing auto', 'Contributi INPS', 'Tasse e imposte', 'Commercialista',
   'Telefono e internet', 'Multe', 'Altro',
 ];
-// Tipi di pagamento: le spese usano solo quelli di base, gli incassi anche app e voucher.
+// Tipi di pagamento: le spese usano solo quelli di base. Quelli degli incassi sono i predefiniti:
+// ogni account può cambiarli in Altro > Tipi di pagamento (vedi metodiIncasso).
 const METODI_SPESE = ['Contanti', 'POS / carta', 'Bonifico'];
 const METODI_INCASSI = ['Contanti', 'POS / carta', 'itTaxi', 'Voucher', 'Uber', 'Freenow', 'Bolt', 'Bonifico'];
-// Tipi di pagamento per cui si può impostare una percentuale di commissione.
-const METODI_COMMISSIONE = METODI_INCASSI.filter((m) => m !== 'Contanti');
+
 // Account di sviluppo: vedono i comandi per caricare e cancellare dati finti.
 // Devono comparire anche nella lista di firestore.rules.
 const UID_SVILUPPO = ['kUV38OAl97fKsX176zpc78RkFI93'];
@@ -133,6 +133,8 @@ function smettiDiAscoltare() {
 const prefMese = () => `${state.anno}-${pad(state.mese + 1)}`;
 const movMese = () => state.mov.filter((m) => m.data.startsWith(prefMese()));
 const trimestre = () => Math.floor(state.mese / 3);
+// Tipi di pagamento degli incassi: quelli scelti dall'account, altrimenti i predefiniti.
+const metodiIncasso = () => (state.imp.metodi?.length ? state.imp.metodi : METODI_INCASSI);
 const meseDi = (m) => Number(m.data.slice(5, 7)) - 1;
 
 // Movimenti del periodo scelto nel riepilogo.
@@ -339,7 +341,7 @@ function vistaMovimenti() {
   const chip = (v, t) => `<button class="chip${state.filtro === v ? ' attivo' : ''}" data-a="filtro" data-v="${v}">${t}</button>`;
   const chipMetodo = (v, t) => `<button class="chip${perMetodo === v ? ' attivo' : ''}" data-a="filtroMetodo" data-v="${esc(v)}">${esc(t)}</button>`;
   // Oltre ai tipi previsti, mostra quelli usati in passato e ancora presenti nel mese (es. "App").
-  const metodi = [...new Set([...METODI_INCASSI, ...tutti.filter((m) => m.tipo === 'incasso' && m.metodo).map((m) => m.metodo)])];
+  const metodi = [...new Set([...metodiIncasso(), ...tutti.filter((m) => m.tipo === 'incasso' && m.metodo).map((m) => m.metodo)])];
   const giorni = [];
   mov.forEach((m) => {
     const ultimo = giorni[giorni.length - 1];
@@ -419,7 +421,7 @@ function vistaReport() {
           <td>${m.tasso ? `${fmt(m.comm)} <small>${num(m.tasso, 2)}%</small>` : '–'}</td></tr>`).join('')}</tbody>
         <tfoot><tr><td>Totale</td><td>${fmt(r.tInc)}</td><td></td><td>${fmt(r.tComm)}</td></tr></tfoot>
       </table></div>` : '<p class="vuoto">Nessun dato nel periodo.</p>'}
-      ${Object.values(tassi).some((t) => t > 0) ? '' : '<p class="nota">Per calcolare le commissioni imposta le percentuali in <b>Altro → Commissioni</b>.</p>'}
+      ${Object.values(tassi).some((t) => t > 0) ? '' : '<p class="nota">Per calcolare le commissioni imposta le percentuali in <b>Altro → Tipi di pagamento</b>.</p>'}
     </section>
     <section class="card"><h2>Spese per categoria</h2>${barre(r.spese.map((c) => [c.nome, c.importo]), 'sp')}</section>
     <section class="card"><h2>Incassi per provenienza</h2>${barre(r.provenienza.map((c) => [c.nome, c.importo]), 'inc')}</section>
@@ -450,12 +452,19 @@ function vistaAltro() {
       </form>
     </section>
     <section class="card">
-      <h2>Commissioni</h2>
-      <p class="nota">Percentuale trattenuta su ogni incasso, per tipo di pagamento. Serve a calcolare le commissioni nel report; lascia vuoto se non ce ne sono.</p>
-      <form id="formCommissioni">
-        <div class="griglia-comm">${METODI_COMMISSIONE.map((m) => `<label class="campo">${esc(m)} %
-          <input name="c_${esc(m)}" type="text" inputmode="decimal" placeholder="0" value="${state.imp.commissioni?.[m] ? String(state.imp.commissioni[m]).replace('.', ',') : ''}"></label>`).join('')}</div>
-        <button class="btn primario" type="submit">Salva commissioni</button>
+      <h2>Tipi di pagamento</h2>
+      <p class="nota">Sono i tipi proposti quando registri un incasso. Accanto a ognuno puoi indicare la percentuale di commissione trattenuta, usata nel report (vuoto = nessuna). Togliere un tipo non modifica i movimenti già registrati.</p>
+      <ul class="metodi">${metodiIncasso().map((m, i, l) => `<li>
+        <span class="metodo-nome">${esc(m)}</span>
+        <label class="metodo-perc"><input data-c="commissione" data-i="${i}" type="text" inputmode="decimal" placeholder="0" aria-label="Commissione ${esc(m)} in percentuale"
+          value="${state.imp.commissioni?.[m] ? String(state.imp.commissioni[m]).replace('.', ',') : ''}"> %</label>
+        <button class="btn mini" data-a="metodoSposta" data-i="${i}" data-d="-1" aria-label="Sposta su ${esc(m)}"${i === 0 ? ' disabled' : ''}>↑</button>
+        <button class="btn mini" data-a="metodoSposta" data-i="${i}" data-d="1" aria-label="Sposta giù ${esc(m)}"${i === l.length - 1 ? ' disabled' : ''}>↓</button>
+        <button class="btn mini pericolo" data-a="metodoTogli" data-i="${i}" aria-label="Togli ${esc(m)}">✕</button>
+      </li>`).join('')}</ul>
+      <form id="formMetodo" class="riga-form">
+        <input name="nome" type="text" maxlength="30" placeholder="Nuovo tipo, es. Satispay" aria-label="Nuovo tipo di pagamento">
+        <button class="btn primario" type="submit">Aggiungi</button>
       </form>
     </section>
     <section class="card">
@@ -526,7 +535,7 @@ function render() {
 /* ---------- Finestre di inserimento ---------- */
 function impostaTipo(form, tipo, categoria, metodo) {
   form.categoria.innerHTML = opzioni(tipo === 'incasso' ? CAT_INCASSI : CAT_SPESE, categoria);
-  const metodi = tipo === 'incasso' ? METODI_INCASSI : METODI_SPESE;
+  const metodi = tipo === 'incasso' ? metodiIncasso() : METODI_SPESE;
   // Un movimento vecchio può avere un tipo non più in elenco: lo si conserva.
   form.metodo.innerHTML = opzioni(metodo && !metodi.includes(metodo) ? [...metodi, metodo] : metodi, metodo);
   $('#soloIncasso').hidden = tipo !== 'incasso';
@@ -611,16 +620,13 @@ const FORM = {
     toast(v ? 'Obiettivo salvato' : 'Obiettivo rimosso');
   },
 
-  formCommissioni(f) {
-    const commissioni = {};
-    for (const m of METODI_COMMISSIONE) {
-      const testo = f[`c_${m}`].value.trim();
-      const v = testo ? parseImporto(testo.replace('%', '')) : 0;
-      if (Number.isNaN(v) || v < 0 || v > 100) { toast(`Percentuale non valida per ${m}`); f[`c_${m}`].focus(); return; }
-      commissioni[m] = v;
-    }
-    store.set('impostazioni', 'main', { commissioni }).catch(errore);
-    toast('Commissioni salvate');
+  formMetodo(f) {
+    const nome = f.nome.value.trim().replace(/\s+/g, ' ');
+    if (!nome) { toast('Scrivi il nome del tipo di pagamento'); f.nome.focus(); return; }
+    const lista = metodiIncasso();
+    if (lista.some((m) => m.toLowerCase() === nome.toLowerCase())) { toast(`"${nome}" c'è già`); return; }
+    salvaMetodi([...lista, nome]);
+    toast(`Aggiunto ${nome}`);
   },
 
   formLogin(f) {
@@ -683,6 +689,18 @@ function datiDemo() {
 }
 
 /* ---------- Azioni ---------- */
+const salvaMetodi = (metodi) => store.set('impostazioni', 'main', { metodi }).catch(errore);
+
+// Salva la percentuale di commissione scritta accanto a un tipo di pagamento.
+function salvaCommissione(input) {
+  const nome = metodiIncasso()[Number(input.dataset.i)];
+  const testo = input.value.trim().replace('%', '');
+  const v = testo ? parseImporto(testo) : 0;
+  if (!nome || Number.isNaN(v) || v < 0 || v > 100) { toast('Percentuale non valida (da 0 a 100)'); input.value = ''; return; }
+  store.set('impostazioni', 'main', { commissioni: { ...(state.imp.commissioni || {}), [nome]: v } }).catch(errore);
+  toast(v ? `Commissione ${nome}: ${num(v, 2)}%` : `Nessuna commissione per ${nome}`);
+}
+
 const AZIONI = {
   tab(el) { state.tab = el.dataset.t; render(); window.scrollTo(0, 0); },
   periodo(el) {
@@ -699,6 +717,18 @@ const AZIONI = {
       allineaGiorno();
     }
     render();
+  },
+  metodoSposta(el) {
+    const lista = [...metodiIncasso()], i = Number(el.dataset.i), j = i + Number(el.dataset.d);
+    if (j < 0 || j >= lista.length) return;
+    [lista[i], lista[j]] = [lista[j], lista[i]];
+    salvaMetodi(lista);
+  },
+  metodoTogli(el) {
+    const lista = metodiIncasso(), nome = lista[Number(el.dataset.i)];
+    if (lista.length < 2) { toast('Deve restare almeno un tipo di pagamento'); return; }
+    if (!confirm(`Togliere "${nome}" dai tipi di pagamento? I movimenti già registrati non cambiano.`)) return;
+    salvaMetodi(lista.filter((m) => m !== nome));
   },
   vista(el) { state.vista = el.dataset.v; allineaGiorno(); render(); },
   vistaReport(el) { state.vistaReport = el.dataset.v; allineaGiorno(); render(); },
@@ -799,6 +829,7 @@ document.addEventListener('submit', (e) => {
 });
 document.addEventListener('change', (e) => {
   if (e.target.name === 'tipo' && e.target.form?.id === 'formMov') impostaTipo(e.target.form, e.target.value);
+  if (e.target.dataset.c === 'commissione') salvaCommissione(e.target);
 });
 $('#tipiScadenza').innerHTML = TIPI_SCADENZA.map((t) => `<option value="${esc(t)}">`).join('');
 
