@@ -1310,10 +1310,10 @@ const AZIONI = {
     const p = periodoReport();
     const r = calcola(movPeriodo(state.vistaReport), state.imp.commissioni || {}, fissiPerCorsa());
     if (!r.righe.length) { toast('Nessun movimento da esportare'); return; }
-    const meta = { titolo: p.nome, generato: new Date().toLocaleDateString('it-IT'), account: state.user.local ? '' : state.user.email };
+    const meta = { titolo: p.nome, generato: new Date().toLocaleDateString('it-IT'), account: state.user.local ? '' : state.user.email, unita: unitaCarburante() };
     const nome = `taxiconto-${p.file}`;
     try {
-      if (el.dataset.f === 'csv') { scarica(`${nome}.csv`, creaCsv(r), 'text/csv;charset=utf-8'); return; }
+      if (el.dataset.f === 'csv') { scarica(`${nome}.csv`, creaCsv(r, meta), 'text/csv;charset=utf-8'); return; }
       toast('Preparo il file…');
       if (el.dataset.f === 'pdf') scarica(`${nome}.pdf`, await creaPdf(r, meta), 'application/pdf');
       else scarica(`${nome}.xlsx`, await creaExcel(r, meta), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');

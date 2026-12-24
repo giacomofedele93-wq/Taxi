@@ -83,6 +83,8 @@ const euro = (n) => eur.format(n || 0).replace(/\s/g, ' ');
 const numero = (n, dec = 0) => (n || 0).toLocaleString('it-IT', { minimumFractionDigits: dec, maximumFractionDigits: dec, useGrouping: 'always' });
 const perc = (n, dec = 1) => `${numero(n, dec)}%`;
 const dataIt = (s) => s.split('-').reverse().join('/');
+// Intestazione della colonna della quantità di carburante, secondo l'unità del veicolo (L, kWh, kg).
+const colQuantita = (u) => ({ kWh: 'kWh', kg: 'Kg' }[u] || 'Litri');
 // Come si calcola la commissione di un tipo di pagamento: "25,00% + 0,30 € a corsa".
 const regola = (m) => [m.tasso ? perc(m.tasso, 2) : '', m.fisso ? `${euro(m.fisso)} a corsa` : ''].filter(Boolean).join(' + ') || '-';
 
@@ -189,7 +191,8 @@ export async function creaPdf(r, meta) {
   tabella('Elenco dei movimenti', {
     head: [['Data', 'Tipo', 'Categoria', 'Pagamento', 'Entrata', 'Uscita', 'Comm.', 'Note']],
     body: r.righe.map((m) => [dataIt(m.data), m.tipo === 'incasso' ? 'Entrata' : 'Uscita', m.categoria || '', m.metodo || '',
-      m.tipo === 'incasso' ? euro(m.importo) : '', m.tipo === 'spesa' ? euro(m.importo) : '', m.comm ? euro(m.comm) : '', m.note || '']),
+      m.tipo === 'incasso' ? euro(m.importo) : '', m.tipo === 'spesa' ? euro(m.importo) : '', m.comm ? euro(m.comm) : '',
+      [m.litri ? `${numero(m.litri, 2)} ${meta.unita || 'L'}` : '', m.kmVeicolo ? `a ${numero(m.kmVeicolo)} km` : '', m.note || ''].filter(Boolean).join(' · ')]),
     foot: [['Totale', `${r.righe.length} mov.`, '', '', euro(r.tInc), euro(r.tUscite), euro(r.tComm - r.tFissi), '']],
     styles: { ...base.styles, fontSize: 8, overflow: 'linebreak' },
     columnStyles: { 0: { cellWidth: 19 }, 1: { cellWidth: 14 }, 2: { cellWidth: 44 }, 3: { cellWidth: 22 },
@@ -217,11 +220,11 @@ export async function creaExcel(r, meta) {
   const giorno = (s) => { const [a, m, g] = s.split('-').map(Number); return { t: 'n', v: (Date.UTC(a, m - 1, g) - Date.UTC(1899, 11, 30)) / 86400000, z: 'dd/mm/yyyy' }; };
 
   const movimenti = [
-    ['Data', 'Tipo', 'Categoria', 'Pagamento', 'Entrata', 'Uscita', 'Commissione', 'Corse', 'Km', 'Note'],
+    ['Data', 'Tipo', 'Categoria', 'Pagamento', 'Entrata', 'Uscita', 'Commissione', 'Corse', 'Km', colQuantita(meta.unita), 'Contachilometri', 'Note'],
     ...r.righe.map((m) => [giorno(m.data), m.tipo === 'incasso' ? 'Entrata' : 'Uscita', m.categoria || '', m.metodo || '',
       m.tipo === 'incasso' ? soldi(m.importo) : null, m.tipo === 'spesa' ? soldi(m.importo) : null, m.comm ? soldi(m.comm) : null,
-      m.corse || null, m.km || null, m.note || '']),
-    ['Totale', '', '', '', soldi(r.tInc), soldi(r.tUscite), soldi(r.tComm - r.tFissi), r.corse || null, r.km || null, ''],
+      m.corse || null, m.km || null, m.litri || null, m.kmVeicolo || null, m.note || '']),
+    ['Totale', '', '', '', soldi(r.tInc), soldi(r.tUscite), soldi(r.tComm - r.tFissi), r.corse || null, r.km || null, r.righe.reduce((t, m) => t + (m.litri || 0), 0) || null, '', ''],
   ];
   const riepilogo = [
     [`TaxiConto - Report ${meta.titolo}`],
@@ -251,19 +254,19 @@ export async function creaExcel(r, meta) {
     f['!cols'] = larghezze.map((wch) => ({ wch }));
     X.utils.book_append_sheet(libro, f, nome);
   };
-  foglio('Movimenti', movimenti, [12, 9, 30, 14, 12, 12, 12, 8, 8, 30]);
+  foglio('Movimenti', movimenti, [12, 9, 30, 14, 12, 12, 12, 8, 8, 9, 16, 30]);
   foglio('Riepilogo', riepilogo, [34, 11, 13, 11, 10, 13, 13, 13]);
   return new Blob([X.write(libro, { bookType: 'xlsx', type: 'array' })],
     { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }
 
 /* ---------- CSV ---------- */
-export function creaCsv(r) {
+export function creaCsv(r, meta = {}) {
   const campo = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const dec = (n) => (n ? String(n).replace('.', ',') : '');
   const righe = r.righe.map((m) => [
     dataIt(m.data), m.tipo === 'incasso' ? 'Incasso' : 'Spesa', campo(m.categoria), campo(m.metodo),
-    m.tipo === 'incasso' ? dec(m.importo) : '', m.tipo === 'spesa' ? dec(m.importo) : '', dec(m.comm), m.corse || '', dec(m.km), campo(m.note),
+    m.tipo === 'incasso' ? dec(m.importo) : '', m.tipo === 'spesa' ? dec(m.importo) : '', dec(m.comm), m.corse || '', dec(m.km), dec(m.litri), m.kmVeicolo || '', campo(m.note),
   ].join(';'));
-  return '\ufeff' + ['Data;Tipo;Categoria;Pagamento;Incasso;Spesa;Commissione;Corse;Km;Note', ...righe].join('\r\n');
+  return '\ufeff' + [`Data;Tipo;Categoria;Pagamento;Incasso;Spesa;Commissione;Corse;Km;${colQuantita(meta.unita)};Contachilometri;Note`, ...righe].join('\r\n');
 }
