@@ -41,24 +41,36 @@ function gruppi(lista, chiave, totale) {
     .sort((a, b) => b.importo - a.importo);
 }
 
-// mov: movimenti del periodo. tassi: { 'Uber': 25, … } percentuale di commissione per tipo di pagamento.
-export function calcola(mov, tassi = {}) {
+// Commissione di un incasso: percentuale sull'importo più l'eventuale fisso per ogni corsa.
+// tassi: { 'Uber': 25, … } percentuali. fissi: { 'POS / carta': { importo: 0.3, ogni: 'corsa' }, … }.
+export function commissioneDi(m, tassi = {}, fissi = {}) {
+  if (m.tipo !== 'incasso') return 0;
+  const f = fissi[m.metodo];
+  const fisso = f?.ogni === 'corsa' ? (f.importo || 0) * (m.corse || 1) : 0;
+  return cent(((m.importo || 0) * (tassi[m.metodo] || 0)) / 100 + fisso);
+}
+
+// mov: movimenti del periodo; quelli con "calcolata: true" sono i costi fissi periodici (mese, anno…)
+// dei tipi di pagamento, che contano insieme alle commissioni.
+export function calcola(mov, tassi = {}, fissi = {}) {
   const righe = mov
-    .map((m) => ({ ...m, importo: m.importo || 0, comm: m.tipo === 'incasso' ? cent(((m.importo || 0) * (tassi[m.metodo] || 0)) / 100) : 0 }))
+    .map((m) => ({ ...m, importo: m.importo || 0, comm: commissioneDi(m, tassi, fissi) }))
     .sort((a, b) => a.data.localeCompare(b.data) || (a.creato?.seconds ?? a.creato ?? 0) - (b.creato?.seconds ?? b.creato ?? 0));
   const inc = righe.filter((m) => m.tipo === 'incasso');
   const sp = righe.filter((m) => m.tipo === 'spesa');
   const tot = (l, c = 'importo') => cent(l.reduce((t, m) => t + m[c], 0));
-  // tSpReg: spese registrate a mano. tSp: tutte le spese, commissioni comprese.
-  const tInc = tot(inc), tSpReg = tot(sp), tComm = tot(inc, 'comm'), tSp = cent(tSpReg + tComm);
+  // tSpReg: spese registrate a mano. tComm: commissioni sugli incassi più costi fissi periodici.
+  // tSp: tutte le spese. tUscite: le spese che compaiono come righe nell'elenco dei movimenti.
+  const tInc = tot(inc), tSpReg = tot(sp.filter((m) => !m.calcolata)), tFissi = tot(sp.filter((m) => m.calcolata));
+  const tComm = cent(tot(inc, 'comm') + tFissi), tSp = cent(tSpReg + tComm);
   const speseTutte = [...sp, ...inc.filter((m) => m.comm).map((m) => ({ categoria: CAT_COMMISSIONI, importo: m.comm, comm: 0 }))];
   return {
-    righe, tInc, tSp, tSpReg, tComm,
+    righe, tInc, tSp, tSpReg, tComm, tFissi, tUscite: tot(sp),
     saldo: cent(tInc - tSp),
     giorni: new Set(inc.map((m) => m.data)).size,
     corse: inc.reduce((t, m) => t + (m.corse || 0), 0),
     km: inc.reduce((t, m) => t + (m.km || 0), 0),
-    metodi: gruppi(inc, 'metodo', tInc).map((g) => ({ ...g, tasso: tassi[g.nome] || 0 })),
+    metodi: gruppi(inc, 'metodo', tInc).map((g) => ({ ...g, tasso: tassi[g.nome] || 0, fisso: fissi[g.nome]?.ogni === 'corsa' ? fissi[g.nome].importo || 0 : 0 })),
     provenienza: gruppi(inc, 'categoria', tInc),
     spese: gruppi(speseTutte, 'categoria', tSp),
   };
@@ -71,6 +83,8 @@ const euro = (n) => eur.format(n || 0).replace(/\s/g, ' ');
 const numero = (n, dec = 0) => (n || 0).toLocaleString('it-IT', { minimumFractionDigits: dec, maximumFractionDigits: dec, useGrouping: 'always' });
 const perc = (n, dec = 1) => `${numero(n, dec)}%`;
 const dataIt = (s) => s.split('-').reverse().join('/');
+// Come si calcola la commissione di un tipo di pagamento: "25,00% + 0,30 € a corsa".
+const regola = (m) => [m.tasso ? perc(m.tasso, 2) : '', m.fisso ? `${euro(m.fisso)} a corsa` : ''].filter(Boolean).join(' + ') || '-';
 
 /* ---------- PDF ---------- */
 const INCHIOSTRO = [22, 24, 29], GIALLO = [255, 196, 0], VERDE = [15, 138, 95], ROSSO = [200, 60, 50], TENUE = [110, 116, 128];
@@ -103,7 +117,7 @@ export async function creaPdf(r, meta) {
   riquadro(1, 0, 'Uscite (commissioni comprese)', euro(r.tSp), ROSSO);
   riquadro(2, 0, 'Saldo (entrate - uscite)', euro(r.saldo), r.saldo >= 0 ? VERDE : ROSSO);
   riquadro(0, 1, 'Spese registrate', euro(r.tSpReg), ROSSO);
-  riquadro(1, 1, 'Commissioni', euro(r.tComm), ROSSO);
+  riquadro(1, 1, 'Commissioni e costi fissi', euro(r.tComm), ROSSO);
   riquadro(2, 1, 'Margine sulle entrate', r.tInc ? perc((r.saldo / r.tInc) * 100) : '-');
 
   // Tabelle
@@ -152,13 +166,13 @@ export async function creaPdf(r, meta) {
   }, []);
 
   tabella('Entrate per metodo di pagamento', {
-    head: [['Metodo', 'Mov.', 'Importo', '% entrate', 'Comm. %', 'Commissione', 'Netto']],
-    body: r.metodi.map((m) => [m.nome, m.n, euro(m.importo), perc(m.quota), m.tasso ? perc(m.tasso, 2) : '-', m.tasso ? euro(m.comm) : '-', euro(m.importo - m.comm)]),
-    foot: [['Totale', r.metodi.reduce((t, m) => t + m.n, 0), euro(r.tInc), r.tInc ? '100,0%' : '-', '', euro(r.tComm), euro(r.tInc - r.tComm)]],
+    head: [['Metodo', 'Mov.', 'Importo', '% entrate', 'Regola', 'Commissione', 'Netto']],
+    body: r.metodi.map((m) => [m.nome, m.n, euro(m.importo), perc(m.quota), regola(m), m.comm ? euro(m.comm) : '-', euro(m.importo - m.comm)]),
+    foot: [['Totale', r.metodi.reduce((t, m) => t + m.n, 0), euro(r.tInc), r.tInc ? '100,0%' : '-', '', euro(r.tComm - r.tFissi), euro(r.tInc - r.tComm + r.tFissi)]],
   }, [1, 2, 3, 4, 5, 6]);
   if (y < 280) {
     doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(...TENUE);
-    doc.text('Commissioni calcolate sulle entrate con le percentuali impostate in Altro > Tipi di pagamento.', L, y + 4);
+    doc.text('Commissioni calcolate con percentuali e fissi impostati in Altro > Tipi di pagamento. I costi fissi periodici sono tra le uscite.', L, y + 4);
     y += 3;
   }
 
@@ -176,7 +190,7 @@ export async function creaPdf(r, meta) {
     head: [['Data', 'Tipo', 'Categoria', 'Pagamento', 'Entrata', 'Uscita', 'Comm.', 'Note']],
     body: r.righe.map((m) => [dataIt(m.data), m.tipo === 'incasso' ? 'Entrata' : 'Uscita', m.categoria || '', m.metodo || '',
       m.tipo === 'incasso' ? euro(m.importo) : '', m.tipo === 'spesa' ? euro(m.importo) : '', m.comm ? euro(m.comm) : '', m.note || '']),
-    foot: [['Totale', `${r.righe.length} mov.`, '', '', euro(r.tInc), euro(r.tSpReg), euro(r.tComm), '']],
+    foot: [['Totale', `${r.righe.length} mov.`, '', '', euro(r.tInc), euro(r.tUscite), euro(r.tComm - r.tFissi), '']],
     styles: { ...base.styles, fontSize: 8, overflow: 'linebreak' },
     columnStyles: { 0: { cellWidth: 19 }, 1: { cellWidth: 14 }, 2: { cellWidth: 44 }, 3: { cellWidth: 22 },
       4: { cellWidth: 21, halign: 'right' }, 5: { cellWidth: 21, halign: 'right' }, 6: { cellWidth: 18, halign: 'right' } },
@@ -207,7 +221,7 @@ export async function creaExcel(r, meta) {
     ...r.righe.map((m) => [giorno(m.data), m.tipo === 'incasso' ? 'Entrata' : 'Uscita', m.categoria || '', m.metodo || '',
       m.tipo === 'incasso' ? soldi(m.importo) : null, m.tipo === 'spesa' ? soldi(m.importo) : null, m.comm ? soldi(m.comm) : null,
       m.corse || null, m.km || null, m.note || '']),
-    ['Totale', '', '', '', soldi(r.tInc), soldi(r.tSpReg), soldi(r.tComm), r.corse || null, r.km || null, ''],
+    ['Totale', '', '', '', soldi(r.tInc), soldi(r.tUscite), soldi(r.tComm - r.tFissi), r.corse || null, r.km || null, ''],
   ];
   const riepilogo = [
     [`TaxiConto - Report ${meta.titolo}`],
@@ -215,14 +229,14 @@ export async function creaExcel(r, meta) {
     [],
     ['Entrate', soldi(r.tInc)],
     ['Spese registrate', soldi(r.tSpReg)],
-    ['Commissioni', soldi(r.tComm)],
+    ['Commissioni e costi fissi', soldi(r.tComm)],
     ['Uscite (commissioni comprese)', soldi(r.tSp)],
     ['Saldo (entrate - uscite)', soldi(r.saldo)],
     [],
     ['Giorni lavorati', r.giorni], ['Corse', r.corse], ['Km', r.km],
     [],
-    ['Entrate per metodo di pagamento', 'Movimenti', 'Importo', '% entrate', 'Comm. %', 'Commissione', 'Netto'],
-    ...r.metodi.map((m) => [m.nome, m.n, soldi(m.importo), quota(m.quota), { t: 'n', v: m.tasso / 100, z: '0.00%' }, soldi(m.comm), soldi(m.importo - m.comm)]),
+    ['Entrate per metodo di pagamento', 'Movimenti', 'Importo', '% entrate', 'Comm. %', 'Fisso a corsa', 'Commissione', 'Netto'],
+    ...r.metodi.map((m) => [m.nome, m.n, soldi(m.importo), quota(m.quota), { t: 'n', v: m.tasso / 100, z: '0.00%' }, soldi(m.fisso), soldi(m.comm), soldi(m.importo - m.comm)]),
     [],
     ['Entrate per provenienza', 'Movimenti', 'Importo', '%'],
     ...r.provenienza.map((c) => [c.nome, c.n, soldi(c.importo), quota(c.quota)]),
@@ -238,7 +252,7 @@ export async function creaExcel(r, meta) {
     X.utils.book_append_sheet(libro, f, nome);
   };
   foglio('Movimenti', movimenti, [12, 9, 30, 14, 12, 12, 12, 8, 8, 30]);
-  foglio('Riepilogo', riepilogo, [34, 11, 13, 11, 10, 13, 13]);
+  foglio('Riepilogo', riepilogo, [34, 11, 13, 11, 10, 13, 13, 13]);
   return new Blob([X.write(libro, { bookType: 'xlsx', type: 'array' })],
     { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }

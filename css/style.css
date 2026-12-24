@@ -185,7 +185,10 @@ td small { color: var(--tenue); font-weight: 400; }
 .bottoni { display: flex; flex-wrap: wrap; gap: 8px; }
 .card .bottoni .btn + .btn { margin-left: 0; }
 .metodi { list-style: none; margin: 0 0 14px; padding: 0; }
-.metodi li { display: flex; align-items: center; gap: 6px; padding: 7px 0; border-bottom: 1px solid var(--bordo); }
+.metodi li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 9px 0; border-bottom: 1px solid var(--bordo); }
+.metodo-fisso { flex-basis: 100%; display: flex; align-items: center; gap: 8px; }
+.metodo-fisso select { padding: 7px 8px; border: 1px solid var(--bordo); border-radius: 8px; background: var(--carta); color: inherit; font: inherit; font-size: .9rem; }
+.metodo-fisso small { color: var(--tenue); font-size: .75rem; }
 .metodo-nome { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .metodo-perc { display: flex; align-items: center; gap: 4px; color: var(--tenue); font-size: .9rem; }
 .metodo-perc input { width: 4.2em; padding: 7px 8px; text-align: right; border: 1px solid var(--bordo); border-radius: 8px; background: var(--carta); color: inherit; font: inherit; }
