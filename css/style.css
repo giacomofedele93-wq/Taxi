@@ -184,16 +184,23 @@ table.fissa tbody tr { cursor: default; }
 td small { color: var(--tenue); font-weight: 400; }
 .bottoni { display: flex; flex-wrap: wrap; gap: 8px; }
 .card .bottoni .btn + .btn { margin-left: 0; }
-.metodi { list-style: none; margin: 0 0 14px; padding: 0; }
-.metodi li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 9px 0; border-bottom: 1px solid var(--bordo); }
-.metodo-fisso { flex-basis: 100%; display: flex; align-items: center; gap: 8px; }
-.metodo-fisso select { padding: 7px 8px; border: 1px solid var(--bordo); border-radius: 8px; background: var(--carta); color: inherit; font: inherit; font-size: .9rem; }
-.metodo-fisso small { color: var(--tenue); font-size: .75rem; }
-.metodo-nome { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.metodo-perc { display: flex; align-items: center; gap: 4px; color: var(--tenue); font-size: .9rem; }
-.metodo-perc input { width: 4.2em; padding: 7px 8px; text-align: right; border: 1px solid var(--bordo); border-radius: 8px; background: var(--carta); color: inherit; font: inherit; }
-.metodo-perc input:focus { outline: 2px solid var(--giallo); outline-offset: 1px; }
-.metodi .btn.mini { padding: 6px 10px; }
+.metodi { list-style: none; margin: 0 -8px 14px; padding: 0; }
+.metodi li + li { border-top: 1px solid var(--bordo); }
+.metodi li.aperto { background: var(--sfondo); border-radius: 10px; border-top-color: transparent; }
+.metodi li.aperto + li { border-top-color: transparent; }
+.metodo-testa { width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px 8px; background: none; border: 0; text-align: left; border-radius: 8px; }
+.metodo-testa .mov-testo small { color: var(--tenue); }
+.metodo-pannello { padding: 4px 10px 14px; display: grid; gap: 14px; }
+.con-unita { display: flex; align-items: center; gap: 8px; }
+.con-unita input { flex: 1; min-width: 0; text-align: right; }
+.con-unita i { font-style: normal; font-weight: 400; color: var(--tenue); width: 1em; }
+.fissi-testa { display: flex; align-items: center; justify-content: space-between; margin-top: 2px; }
+.fisso { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; padding: 12px; border: 1px solid var(--bordo); border-radius: 10px; background: var(--carta); }
+.fisso .largo { grid-column: 1 / -1; }
+.fisso .campo small { display: inline; font-weight: 400; color: var(--tenue); }
+.fisso .nota, .metodo-pannello .vuoto { margin: 0; }
+.fisso .btn.largo { width: auto; justify-self: start; }
+.bottoni.secondari { padding-top: 12px; border-top: 1px solid var(--bordo); }
 .metodi .btn:disabled { opacity: .35; }
 .card .metodi .btn + .btn { margin-left: 0; }
 

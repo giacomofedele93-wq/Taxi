@@ -107,6 +107,8 @@ const state = {
   vistaReport: 'anno',
   // Report: tipo di pagamento di cui è aperto il dettaglio delle commissioni.
   dettaglioComm: '',
+  // Altro: tipo di pagamento aperto in modifica, con i valori non ancora salvati.
+  bozzaMetodo: null,
   // Turni: sabato della settimana mostrata (vuoto = quella di oggi) e regola aperta.
   settimanaTurni: '', regolaAperta: -1,
   mov: [], scad: [], imp: {}, filtro: 'tutti', filtroMetodo: '', msgLogin: '',
@@ -137,21 +139,40 @@ function smettiDiAscoltare() {
 
 /* ---------- Calcoli ---------- */
 const prefMese = () => `${state.anno}-${pad(state.mese + 1)}`;
-// Costi fissi periodici dei tipi di pagamento (al mese, al trimestre, all'anno): una spesa calcolata
-// il primo giorno di ogni periodo, a partire da quando il costo è stato impostato e mai nel futuro.
+// Costi fissi dei tipi di pagamento: a corsa (si sommano alla commissione) oppure periodici.
 const OGNI = { corsa: 'a corsa', mese: 'al mese', trimestre: 'al trimestre', anno: "all'anno" };
 const PASSO_FISSO = { mese: 1, trimestre: 3, anno: 12 };
+// Costi fissi di un tipo di pagamento: sempre un elenco (le prime versioni ne salvavano uno solo).
+function fissiDi(nome) {
+  const f = state.imp.fissi?.[nome];
+  return (Array.isArray(f) ? f : f ? [f] : []).filter((c) => c?.importo > 0 && OGNI[c.ogni]);
+}
+// Totale dei fissi a corsa per tipo di pagamento, nella forma usata dai calcoli del report.
+function fissiPerCorsa() {
+  const out = {};
+  Object.keys(state.imp.fissi || {}).forEach((nome) => {
+    const importo = fissiDi(nome).filter((c) => c.ogni === 'corsa').reduce((t, c) => t + c.importo, 0);
+    if (importo) out[nome] = { importo, ogni: 'corsa' };
+  });
+  return out;
+}
+// Costi periodici (al mese, al trimestre, all'anno): una spesa calcolata alla data di inizio e poi a ogni
+// ricorrenza, nello stesso giorno del mese. Mai nel futuro.
 function fissiPeriodici(anno) {
   const out = [];
-  Object.entries(state.imp.fissi || {}).forEach(([nome, c]) => {
-    const passo = PASSO_FISSO[c?.ogni];
-    if (!passo || !(c.importo > 0)) return;
-    for (let m = 0; m < 12; m += passo) {
-      const data = `${anno}-${pad(m + 1)}-01`;
-      if (data > oggi() || (c.dal && data < c.dal)) continue;
-      out.push({ calcolata: true, tipo: 'spesa', data, importo: c.importo, categoria: CAT_COMMISSIONI, metodo: nome, note: `costo fisso ${OGNI[c.ogni]}`, creato: -2 });
+  Object.keys(state.imp.fissi || {}).forEach((nome) => fissiDi(nome).forEach((c) => {
+    const passo = PASSO_FISSO[c.ogni];
+    if (!passo) return;
+    const [a0, m0, g0] = (c.dal || `${anno}-01-01`).split('-').map(Number);
+    for (let k = Math.max(0, Math.ceil(((anno - a0) * 12 - (m0 - 1)) / passo)); ; k++) {
+      const mesi = m0 - 1 + k * passo, a = a0 + Math.floor(mesi / 12), m = mesi % 12;
+      if (a !== anno) break;
+      // Il 31 nei mesi più corti diventa l'ultimo giorno del mese.
+      const data = `${a}-${pad(m + 1)}-${pad(Math.min(g0, new Date(a, m + 1, 0).getDate()))}`;
+      if (data > oggi()) break;
+      out.push({ calcolata: true, tipo: 'spesa', data, importo: c.importo, categoria: CAT_COMMISSIONI, metodo: nome, note: `${c.nome ? c.nome + ', ' : ''}costo fisso ${OGNI[c.ogni]}`, creato: -2 });
     }
-  });
+  }));
   return out;
 }
 // Tutti i movimenti dell'anno caricato: quelli registrati più i costi fissi periodici.
@@ -299,7 +320,7 @@ function periodoReport() {
 }
 
 // Commissione di un incasso: percentuale ed eventuale fisso a corsa del suo tipo di pagamento (0 se non ci sono).
-const commissione = (m) => commissioneDi(m, state.imp.commissioni || {}, state.imp.fissi || {});
+const commissione = (m) => commissioneDi(m, state.imp.commissioni || {}, fissiPerCorsa());
 const arrot = (n) => Math.round(n * 100) / 100;
 // Commissioni sugli incassi di una lista di movimenti.
 const commIncassi = (lista) => arrot(lista.reduce((t, m) => t + commissione(m), 0));
@@ -522,7 +543,7 @@ function vistaScadenze() {
 
 function vistaReport() {
   const v = state.vistaReport, p = periodoReport();
-  const tassi = state.imp.commissioni || {}, fissi = state.imp.fissi || {};
+  const tassi = state.imp.commissioni || {}, fissi = fissiPerCorsa();
   const r = calcola(movPeriodo(v), tassi, fissi);
   // "25% + 0,30 € a corsa"
   const regola = (m) => [m.tasso ? `${num(m.tasso, 2)}%` : '', m.fisso ? `${fmt(m.fisso)} a corsa` : ''].filter(Boolean).join(' + ');
@@ -592,7 +613,7 @@ function vistaReport() {
           <td>${m.comm ? `${fmt(m.comm)} <small>${regola(m)}</small>` : '–'}</td></tr>`).join('')}</tbody>
         <tfoot><tr><td>Totale</td><td>${fmt(r.tInc)}</td><td></td><td>${fmt(r.tComm - r.tFissi)}</td></tr></tfoot>
       </table></div>` : '<p class="vuoto">Nessun dato nel periodo.</p>'}
-      ${Object.values(tassi).some((t) => t > 0) || Object.values(fissi).some((f) => f?.importo > 0) ? '' : '<p class="nota">Per calcolare le commissioni imposta percentuali e costi fissi in <b>Altro → Tipi di pagamento</b>.</p>'}
+      ${Object.values(tassi).some((t) => t > 0) || Object.values(fissi).some((f) => f?.importo > 0) || r.tFissi ? '' : '<p class="nota">Per calcolare le commissioni imposta percentuali e costi fissi in <b>Altro → Tipi di pagamento</b>.</p>'}
       ${r.tFissi ? `<p class="nota">Costi fissi periodici nel periodo: <b>${fmt(r.tFissi)}</b> (li trovi tra le spese).</p>` : ''}
     </section>
     ${dettaglio}
@@ -607,6 +628,45 @@ function vistaReport() {
         <button class="btn" data-a="esporta" data-f="csv">CSV</button>
       </div>
     </section>`;
+}
+
+// Commissione e costi fissi di un tipo di pagamento in una riga: "25% · 0,50 € a corsa · 15,00 € al mese".
+function riassuntoMetodo(m) {
+  const t = state.imp.commissioni?.[m];
+  const parti = [t ? `${num(t, 2)}%` : '', ...fissiDi(m).map((c) => `${fmt(c.importo)} ${OGNI[c.ogni]}`)].filter(Boolean);
+  return parti.join(' · ') || 'Nessuna commissione';
+}
+
+// Pannello di modifica di un tipo di pagamento. b = bozza con i valori in corso di modifica.
+function pannelloMetodo(b, i, quanti) {
+  const ripete = { mese: 'ogni mese', trimestre: 'ogni 3 mesi', anno: 'ogni anno' };
+  return `<div class="metodo-pannello">
+    <label class="campo">Commissione in percentuale
+      <span class="con-unita"><input data-b="perc" type="text" inputmode="decimal" placeholder="0" value="${esc(b.perc)}"><i>%</i></span></label>
+    <div class="fissi-testa"><b>Costi fissi</b><button class="btn mini" data-a="fissoAggiungi">+ Aggiungi</button></div>
+    ${b.fissi.length ? b.fissi.map((c, k) => `<div class="fisso">
+      <label class="campo">Importo
+        <span class="con-unita"><input data-b="importo" data-k="${k}" type="text" inputmode="decimal" placeholder="0,00" value="${esc(c.importo)}"><i>€</i></span></label>
+      <label class="campo">Quando
+        <select data-b="ogni" data-k="${k}">${Object.entries(OGNI).map(([id, nome]) => `<option value="${id}"${c.ogni === id ? ' selected' : ''}>${nome}</option>`).join('')}</select></label>
+      <label class="campo largo">Descrizione <small>(facoltativa)</small>
+        <input data-b="nome" data-k="${k}" type="text" maxlength="40" placeholder="es. canone, abbonamento" value="${esc(c.nome)}"></label>
+      ${PASSO_FISSO[c.ogni] ? `<label class="campo largo">A partire dal
+        <input data-b="dal" data-k="${k}" type="date" value="${esc(c.dal)}"></label>
+      <p class="nota largo">Viene contato tra le spese nel giorno indicato e poi ${ripete[c.ogni]}, nello stesso giorno.</p>`
+        : `<p class="nota largo">Si aggiunge alla commissione di ogni corsa incassata con ${esc(b.nome)}.</p>`}
+      <button class="btn mini pericolo largo" data-a="fissoTogli" data-k="${k}">Elimina questo costo</button>
+    </div>`).join('') : '<p class="vuoto">Nessun costo fisso.</p>'}
+    <div class="bottoni">
+      <button class="btn primario" data-a="metodoSalva">Salva</button>
+      <button class="btn" data-a="metodoApri" data-i="${i}">Annulla</button>
+    </div>
+    <div class="bottoni secondari">
+      <button class="btn mini" data-a="metodoSposta" data-i="${i}" data-d="-1"${i === 0 ? ' disabled' : ''}>↑ Sposta su</button>
+      <button class="btn mini" data-a="metodoSposta" data-i="${i}" data-d="1"${i === quanti - 1 ? ' disabled' : ''}>↓ Sposta giù</button>
+      <button class="btn mini pericolo" data-a="metodoTogli" data-i="${i}">Togli tipo</button>
+    </div>
+  </div>`;
 }
 
 function vistaAltro() {
@@ -642,21 +702,17 @@ function vistaAltro() {
     </section>
     <section class="card">
       <h2>Tipi di pagamento</h2>
-      <p class="nota">Sono i tipi proposti quando registri un incasso. Per ognuno puoi indicare la percentuale di commissione e un costo fisso: a corsa, oppure periodico (al mese, al trimestre, all'anno). Vuoto = nessuno. Togliere un tipo non modifica i movimenti già registrati.</p>
-      <ul class="metodi">${metodiIncasso().map((m, i, l) => `<li>
-        <span class="metodo-nome">${esc(m)}</span>
-        <label class="metodo-perc"><input data-c="commissione" data-i="${i}" type="text" inputmode="decimal" placeholder="0" aria-label="Commissione ${esc(m)} in percentuale"
-          value="${state.imp.commissioni?.[m] ? String(state.imp.commissioni[m]).replace('.', ',') : ''}"> %</label>
-        <button class="btn mini" data-a="metodoSposta" data-i="${i}" data-d="-1" aria-label="Sposta su ${esc(m)}"${i === 0 ? ' disabled' : ''}>↑</button>
-        <button class="btn mini" data-a="metodoSposta" data-i="${i}" data-d="1" aria-label="Sposta giù ${esc(m)}"${i === l.length - 1 ? ' disabled' : ''}>↓</button>
-        <button class="btn mini pericolo" data-a="metodoTogli" data-i="${i}" aria-label="Togli ${esc(m)}">✕</button>
-        <div class="metodo-fisso">
-          <label class="metodo-perc">Fisso <input data-c="fisso" data-i="${i}" type="text" inputmode="decimal" placeholder="0" aria-label="Costo fisso ${esc(m)} in euro"
-            value="${state.imp.fissi?.[m]?.importo ? String(state.imp.fissi[m].importo).replace('.', ',') : ''}"> €</label>
-          <select data-c="fisso" data-i="${i}" aria-label="Ogni quanto si paga il costo fisso di ${esc(m)}">${Object.entries(OGNI).map(([id, nome]) => `<option value="${id}"${(state.imp.fissi?.[m]?.ogni || 'corsa') === id ? ' selected' : ''}>${nome}</option>`).join('')}</select>
-          ${state.imp.fissi?.[m]?.importo && PASSO_FISSO[state.imp.fissi[m].ogni] && state.imp.fissi[m].dal ? `<small>dal ${dataBreve(state.imp.fissi[m].dal)}</small>` : ''}
-        </div>
-      </li>`).join('')}</ul>
+      <p class="nota">Sono i tipi proposti quando registri un incasso. Tocca un tipo per impostare la commissione in percentuale e i costi fissi (a corsa, al mese, al trimestre o all'anno), per spostarlo o toglierlo.</p>
+      <ul class="metodi">${metodiIncasso().map((m, i, l) => {
+        const b = state.bozzaMetodo?.nome === m ? state.bozzaMetodo : null;
+        return `<li class="${b ? 'aperto' : ''}">
+        <button class="metodo-testa" data-a="metodoApri" data-i="${i}" aria-expanded="${!!b}">
+          <span class="mov-testo"><b>${esc(m)}</b><small>${esc(riassuntoMetodo(m))}</small></span>
+          <span class="freccia">${b ? '▾' : '▸'}</span>
+        </button>
+        ${b ? pannelloMetodo(b, i, l.length) : ''}
+      </li>`;
+      }).join('')}</ul>
       <form id="formMetodo" class="riga-form">
         <input name="nome" type="text" maxlength="30" placeholder="Nuovo tipo, es. Satispay" aria-label="Nuovo tipo di pagamento">
         <button class="btn primario" type="submit">Aggiungi</button>
@@ -895,35 +951,7 @@ function datiDemo() {
 }
 
 /* ---------- Azioni ---------- */
-// Salva il costo fisso di un tipo di pagamento, letto dai due campi della sua riga (importo e cadenza).
-function salvaFisso(campo) {
-  const riga = campo.closest('.metodo-fisso'), nome = metodiIncasso()[Number(campo.dataset.i)];
-  const input = riga.querySelector('input'), ogni = riga.querySelector('select').value;
-  const testo = input.value.trim().replace('€', '');
-  const importo = testo ? parseImporto(testo) : 0;
-  if (!nome || Number.isNaN(importo) || importo < 0) { toast('Importo non valido'); input.value = ''; return; }
-  const prima = state.imp.fissi?.[nome];
-  const voce = { importo, ogni };
-  if (PASSO_FISSO[ogni] && importo) {
-    // Un costo periodico vale dal periodo in corso quando lo si imposta (non per il passato).
-    const passo = PASSO_FISSO[ogni], d = new Date();
-    voce.dal = prima?.ogni === ogni && prima.importo && prima.dal ? prima.dal : `${d.getFullYear()}-${pad(Math.floor(d.getMonth() / passo) * passo + 1)}-01`;
-  }
-  store.set('impostazioni', 'main', { fissi: { ...(state.imp.fissi || {}), [nome]: voce } }).catch(errore);
-  toast(importo ? `Fisso ${nome}: ${fmt(importo)} ${OGNI[ogni]}` : `Nessun costo fisso per ${nome}`);
-}
-
 const salvaMetodi = (metodi) => store.set('impostazioni', 'main', { metodi }).catch(errore);
-
-// Salva la percentuale di commissione scritta accanto a un tipo di pagamento.
-function salvaCommissione(input) {
-  const nome = metodiIncasso()[Number(input.dataset.i)];
-  const testo = input.value.trim().replace('%', '');
-  const v = testo ? parseImporto(testo) : 0;
-  if (!nome || Number.isNaN(v) || v < 0 || v > 100) { toast('Percentuale non valida (da 0 a 100)'); input.value = ''; return; }
-  store.set('impostazioni', 'main', { commissioni: { ...(state.imp.commissioni || {}), [nome]: v } }).catch(errore);
-  toast(v ? `Commissione ${nome}: ${num(v, 2)}%` : `Nessuna commissione per ${nome}`);
-}
 
 const AZIONI = {
   tab(el) { state.tab = el.dataset.t; render(); window.scrollTo(0, 0); },
@@ -949,6 +977,43 @@ const AZIONI = {
     }
     render();
   },
+  metodoApri(el) {
+    const nome = metodiIncasso()[Number(el.dataset.i)];
+    const t = state.imp.commissioni?.[nome];
+    state.bozzaMetodo = state.bozzaMetodo?.nome === nome ? null : {
+      nome, perc: t ? String(t).replace('.', ',') : '',
+      fissi: fissiDi(nome).map((c) => ({ nome: c.nome || '', importo: String(c.importo).replace('.', ','), ogni: c.ogni, dal: c.dal || oggi() })),
+    };
+    render();
+  },
+  // Un nuovo costo fisso parte da oggi: la data si può cambiare.
+  fissoAggiungi() { state.bozzaMetodo?.fissi.push({ nome: '', importo: '', ogni: 'mese', dal: oggi() }); render(); },
+  fissoTogli(el) { state.bozzaMetodo?.fissi.splice(Number(el.dataset.k), 1); render(); },
+  metodoSalva() {
+    const b = state.bozzaMetodo;
+    if (!b) return;
+    const perc = b.perc.trim() ? parseImporto(b.perc.replace('%', '')) : 0;
+    if (Number.isNaN(perc) || perc < 0 || perc > 100) { toast('Percentuale non valida (da 0 a 100)'); return; }
+    const fissi = [];
+    for (const c of b.fissi) {
+      const importo = parseImporto(String(c.importo).replace('€', ''));
+      if (!(importo > 0)) { toast('Indica l\'importo di ogni costo fisso, oppure eliminalo'); return; }
+      const voce = { importo, ogni: c.ogni };
+      if (c.nome.trim()) voce.nome = c.nome.trim();
+      if (PASSO_FISSO[c.ogni]) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(c.dal || '')) { toast('Indica da quando parte il costo fisso'); return; }
+        voce.dal = c.dal;
+      }
+      fissi.push(voce);
+    }
+    store.set('impostazioni', 'main', {
+      commissioni: { ...(state.imp.commissioni || {}), [b.nome]: perc },
+      fissi: { ...(state.imp.fissi || {}), [b.nome]: fissi },
+    }).catch(errore);
+    state.bozzaMetodo = null;
+    toast(`${b.nome} salvato`);
+    render();
+  },
   metodoSposta(el) {
     const lista = [...metodiIncasso()], i = Number(el.dataset.i), j = i + Number(el.dataset.d);
     if (j < 0 || j >= lista.length) return;
@@ -958,13 +1023,13 @@ const AZIONI = {
   metodoTogli(el) {
     const lista = metodiIncasso(), nome = lista[Number(el.dataset.i)];
     if (lista.length < 2) { toast('Deve restare almeno un tipo di pagamento'); return; }
-    if (!confirm(`Togliere "${nome}" dai tipi di pagamento? I movimenti già registrati non cambiano.`)) return;
-    // Un costo fisso periodico smette di essere addebitato quando il tipo viene tolto.
-    if (PASSO_FISSO[state.imp.fissi?.[nome]?.ogni]) {
-      store.set('impostazioni', 'main', { metodi: lista.filter((m) => m !== nome), fissi: { ...state.imp.fissi, [nome]: { importo: 0, ogni: 'corsa' } } }).catch(errore);
-      return;
-    }
-    salvaMetodi(lista.filter((m) => m !== nome));
+    if (!confirm(`Togliere "${nome}" dai tipi di pagamento? I movimenti già registrati non cambiano; i suoi costi fissi periodici non verranno più contati.`)) return;
+    state.bozzaMetodo = null;
+    // Restano percentuale e fissi a corsa (servono ai movimenti già registrati), non i costi periodici.
+    store.set('impostazioni', 'main', {
+      metodi: lista.filter((m) => m !== nome),
+      fissi: { ...(state.imp.fissi || {}), [nome]: fissiDi(nome).filter((c) => c.ogni === 'corsa') },
+    }).catch(errore);
   },
   vista(el) { state.vista = el.dataset.v; allineaGiorno(); render(); },
   regola(el) { const i = Number(el.dataset.i); state.regolaAperta = state.regolaAperta === i ? -1 : i; render(); },
@@ -1012,7 +1077,7 @@ const AZIONI = {
 
   async esporta(el) {
     const p = periodoReport();
-    const r = calcola(movPeriodo(state.vistaReport), state.imp.commissioni || {}, state.imp.fissi || {});
+    const r = calcola(movPeriodo(state.vistaReport), state.imp.commissioni || {}, fissiPerCorsa());
     if (!r.righe.length) { toast('Nessun movimento da esportare'); return; }
     const meta = { titolo: p.nome, generato: new Date().toLocaleDateString('it-IT'), account: state.user.local ? '' : state.user.email };
     const nome = `taxiconto-${p.file}`;
@@ -1068,9 +1133,17 @@ document.addEventListener('submit', (e) => {
 });
 document.addEventListener('change', (e) => {
   if (e.target.name === 'tipo' && e.target.form?.id === 'formMov') impostaTipo(e.target.form, e.target.value);
-  if (e.target.dataset.c === 'commissione') salvaCommissione(e.target);
-  if (e.target.dataset.c === 'fisso') salvaFisso(e.target);
+  // Cambiando la cadenza di un costo fisso compare o sparisce la data di inizio.
+  if (e.target.dataset.b === 'ogni') { aggiornaBozza(e.target); render(); }
 });
+// I campi del tipo di pagamento aperto aggiornano la bozza mentre si scrive; si salva con il tasto Salva.
+function aggiornaBozza(campo) {
+  const b = state.bozzaMetodo, chiave = campo.dataset.b;
+  if (!b || !chiave) return;
+  if (chiave === 'perc') b.perc = campo.value;
+  else if (b.fissi[campo.dataset.k]) b.fissi[campo.dataset.k][chiave] = campo.value;
+}
+document.addEventListener('input', (e) => aggiornaBozza(e.target));
 $('#tipiScadenza').innerHTML = TIPI_SCADENZA.map((t) => `<option value="${esc(t)}">`).join('');
 
 /* ---------- Avvio ---------- */

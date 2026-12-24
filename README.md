@@ -10,7 +10,7 @@ Sito statico (HTML, CSS, JavaScript senza build) pubblicabile su **GitHub Pages*
 - **Scadenze**: assicurazione, bollo, revisione, tassametro, rate, INPS… con ripetizione automatica e registrazione della spesa quando la segni come fatta.
 - **Report**: per giorno, mese, trimestre o anno, con totali, commissioni ed esportazione in PDF (prima pagina di riepilogo, poi l'elenco dei movimenti), Excel e CSV.
 - **Turni** (taxi di Roma Capitale): impostando tipo di turno, gruppo e licenza in Altro → Il mio turno, l'app mostra il turno del giorno, il calendario settimanale, riposi e cambi turno (anche tra le scadenze in arrivo) e un riassunto delle regole.
-- **Tipi di pagamento**: ogni account gestisce i propri in Altro → Tipi di pagamento (aggiungi, togli, riordina), con la percentuale di commissione e un eventuale costo fisso (a corsa, oppure al mese, al trimestre o all'anno), contati tra le spese.
+- **Tipi di pagamento**: ogni account gestisce i propri in Altro → Tipi di pagamento (aggiungi, togli, riordina), con la percentuale di commissione e uno o più costi fissi (a corsa, oppure al mese, al trimestre o all'anno a partire da una data), contati tra le spese.
 - **Altro**: obiettivo mensile, backup completo in JSON, uscita dall'account.
 
 L'accesso è riservato agli account autorizzati (vedi sotto); ognuno vede solo i propri dati. Funziona anche senza rete: i dati si sincronizzano al ritorno della connessione.
