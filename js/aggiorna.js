@@ -2,7 +2,7 @@
 // se i file pubblicati sono cambiati; se sì, si scaricano di nuovo e la pagina si ricarica.
 // Così non serve chiudere e riaprire l'app dopo una nuova versione.
 
-const FILE = ['index.html', 'css/style.css', 'js/app.js', 'js/store.js', 'js/report.js', 'js/turni.js', 'js/turni-dati.js', 'js/aggiorna.js', 'js/firebase-config.js'];
+const FILE = ['index.html', 'css/style.css', 'js/app.js', 'js/store.js', 'js/report.js', 'js/importi.js', 'js/turni.js', 'js/turni-dati.js', 'js/aggiorna.js', 'js/firebase-config.js'];
 const CHIAVE = 'taxiconto:versione';
 const PAUSA = 60 * 1000; // non più di un controllo al minuto
 const PAUSA_RICARICA = 5 * 60 * 1000; // e non più di un ricaricamento ogni 5 minuti

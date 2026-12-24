@@ -96,8 +96,20 @@ Apri il sito sul telefono e scegli **Aggiungi a schermata Home** (Safari: tasto 
 | `js/turni.js` | Turno del giorno, riposi, cambi turno e regole riassunte |
 | `js/turni-dati.js` | Prospetto dei turni, generato con `python3 strumenti/turni_da_md.py Prospetto.md > js/turni-dati.js` dal testo della determinazione (da rifare a ogni nuova turnazione; regole e avvisi in `js/turni.js` vanno aggiornati a mano) |
 | `js/report.js` | Calcoli del report ed esportazione PDF / Excel / CSV (librerie jsPDF e SheetJS caricate da cdnjs alla prima esportazione) |
+| `js/importi.js` | Lettura degli importi scritti a mano (`1.850`, `12,50`, `1.850,00`) |
 | `js/firebase-config.js` | Configurazione del tuo progetto Firebase |
 | `firestore.rules` | Regole di sicurezza da pubblicare su Firestore |
+| `test/` | Test automatici di importi, report e turni |
+
+## Test
+
+Con Node.js 20 o più recente, dalla cartella del progetto:
+
+```bash
+npm test
+```
+
+Non c'è niente da installare. Conviene lanciarli prima di ogni pubblicazione, e dopo aver rigenerato `js/turni-dati.js`.
 
 Dati su Firestore: `users/{uid}/movimenti`, `users/{uid}/scadenze`, `users/{uid}/impostazioni/main`.
 Categorie e metodi di pagamento si modificano in cima a `js/app.js`.

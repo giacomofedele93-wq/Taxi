@@ -2,6 +2,7 @@ import * as store from './store.js';
 import { calcola, commissioneDi, creaPdf, creaExcel, creaCsv, CAT_COMMISSIONI } from './report.js';
 import { avviaAggiornamenti } from './aggiorna.js';
 import * as turni from './turni.js';
+import { parseImporto, parseQuantita } from './importi.js';
 
 /* ---------- Costanti ---------- */
 const CAT_INCASSI = [
@@ -49,13 +50,6 @@ const giornoLungo = (s) => parseYmd(s).toLocaleDateString('it-IT', { weekday: 'l
 const dataBreve = (s) => parseYmd(s).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' });
 const somma = (l) => l.reduce((t, m) => t + (m.importo || 0), 0);
 const opzioni = (l, sel) => l.map((v) => `<option${v === sel ? ' selected' : ''}>${esc(v)}</option>`).join('');
-
-function parseImporto(s) {
-  s = String(s || '').replace(/[\s€]/g, '');
-  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
-  const n = parseFloat(s);
-  return Number.isFinite(n) ? Math.round(n * 100) / 100 : NaN;
-}
 
 function aggiungiMesi(s, n) {
   const d = parseYmd(s);
@@ -1018,7 +1012,7 @@ const FORM = {
     };
     // Dati del veicolo, solo dove i campi sono visibili.
     const conKm = tipo === 'spesa' && (dati.categoria === CAT_CARBURANTE || CAT_INTERVENTI.includes(dati.categoria));
-    const litri = conKm && dati.categoria === CAT_CARBURANTE && f.litri.value.trim() ? parseImporto(f.litri.value) : 0;
+    const litri = conKm && dati.categoria === CAT_CARBURANTE && f.litri.value.trim() ? parseQuantita(f.litri.value) : 0;
     if (Number.isNaN(litri) || litri < 0) { toast('Quantità non valida'); f.litri.focus(); return; }
     dati.litri = litri;
     dati.kmVeicolo = conKm ? Math.round(Number(f.kmVeicolo.value)) || 0 : 0;
