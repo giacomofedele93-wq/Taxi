@@ -14,6 +14,9 @@ const CAT_SPESE = [
 // Tipi di pagamento: le spese usano solo quelli di base, gli incassi anche app e voucher.
 const METODI_SPESE = ['Contanti', 'POS / carta', 'Bonifico'];
 const METODI_INCASSI = ['Contanti', 'POS / carta', 'itTaxi', 'Voucher', 'Uber', 'Freenow', 'Bolt', 'Bonifico'];
+// Account di sviluppo: vedono i comandi per caricare e cancellare dati finti.
+// Devono comparire anche nella lista di firestore.rules.
+const UID_SVILUPPO = ['kUV38OAl97fKsX176zpc78RkFI93'];
 const TIPI_SCADENZA = [
   'Assicurazione RC', 'Bollo auto', 'Revisione', 'Verifica tassametro', 'Tagliando',
   'Rinnovo patente / KB', 'Rata auto', 'Contributi INPS', 'F24 / tasse', 'Quota radiotaxi',
@@ -338,6 +341,12 @@ function vistaAltro() {
       <p class="nota">Firebase non è ancora configurato: i dati restano solo in questo browser. Segui il file README per collegare il tuo progetto Firebase.</p>
       <button class="btn" data-a="demo">Carica dati di esempio</button>
       <button class="btn pericolo" data-a="svuota">Cancella dati locali</button>
+    </section>` : ''}
+    ${sviluppo() ? `<section class="card">
+      <h2>Sviluppo</h2>
+      <p class="nota">Account di sviluppo: i dati qui sono finti e separati da quelli degli altri account.</p>
+      <button class="btn" data-a="demo">Carica dati di esempio</button>
+      <button class="btn pericolo" data-a="svuotaSviluppo">Cancella tutti i dati di questo account</button>
     </section>` : ''}`;
 }
 
@@ -510,7 +519,10 @@ function csvAnno() {
   return '﻿' + ['Data;Tipo;Categoria;Pagamento;Incasso;Spesa;Corse;Km;Note', ...righe].join('\r\n');
 }
 
+const sviluppo = () => !!state.user && UID_SVILUPPO.includes(state.user.uid);
+
 function datiDemo() {
+  const scegli = (l) => l[Math.floor(Math.random() * l.length)];
   const caso = (a, b) => Math.round((a + Math.random() * (b - a)) * 100) / 100;
   for (let g = 75; g >= 0; g--) {
     const d = new Date(); d.setDate(d.getDate() - g);
@@ -518,7 +530,13 @@ function datiDemo() {
     if (d.getDay() === 0 || Math.random() < 0.1) continue; // riposo
     const corse = Math.round(caso(7, 15));
     store.add('movimenti', { tipo: 'incasso', data, importo: caso(70, 140), categoria: CAT_INCASSI[0], metodo: 'Contanti', corse: Math.ceil(corse / 2), km: caso(50, 90), note: '' });
-    store.add('movimenti', { tipo: 'incasso', data, importo: caso(50, 120), categoria: Math.random() < 0.5 ? CAT_INCASSI[1] : CAT_INCASSI[2], metodo: 'POS / carta', corse: Math.floor(corse / 2), km: caso(40, 80), note: '' });
+    store.add('movimenti', { tipo: 'incasso', data, importo: caso(50, 120), categoria: CAT_INCASSI[0], metodo: 'POS / carta', corse: Math.floor(corse / 2), km: caso(40, 80), note: '' });
+    // Una o due corse al giorno arrivate da app, radiotaxi o convenzioni.
+    for (let n = Math.random() < 0.5 ? 1 : 2; n > 0; n--) {
+      const metodo = scegli(['itTaxi', 'Voucher', 'Uber', 'Freenow', 'Bolt']);
+      const categoria = metodo === 'itTaxi' ? CAT_INCASSI[1] : metodo === 'Voucher' ? CAT_INCASSI[3] : CAT_INCASSI[2];
+      store.add('movimenti', { tipo: 'incasso', data, importo: caso(12, 45), categoria, metodo, corse: 1, km: caso(5, 20), note: '' });
+    }
     if (g % 3 === 0) store.add('movimenti', { tipo: 'spesa', data, importo: caso(45, 75), categoria: CAT_SPESE[0], metodo: 'POS / carta', corse: 0, km: 0, note: '' });
     if (g % 10 === 0) store.add('movimenti', { tipo: 'spesa', data, importo: caso(10, 18), categoria: 'Lavaggio', metodo: 'Contanti', corse: 0, km: 0, note: '' });
     if (d.getDate() === 5) {
@@ -600,6 +618,18 @@ const AZIONI = {
     if (!confirm('Cancellare tutti i dati salvati in questo browser?')) return;
     ['movimenti', 'scadenze', 'impostazioni'].forEach((c) => localStorage.removeItem(`taxiconto:${c}`));
     location.reload();
+  },
+
+  async svuotaSviluppo() {
+    // Solo per gli account di sviluppo: cancella i documenti di questo account, uno per uno.
+    if (!sviluppo() || !confirm('Cancellare tutti i dati di questo account di sviluppo?')) return;
+    try {
+      for (const c of ['movimenti', 'scadenze', 'impostazioni']) {
+        const lista = await store.getAll(c);
+        await Promise.all(lista.map((x) => store.remove(c, x.id)));
+      }
+      toast('Dati cancellati');
+    } catch (e) { errore(e); }
   },
 
   google() { store.signInGoogle().catch(erroreAuth); },

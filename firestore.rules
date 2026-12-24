@@ -7,7 +7,8 @@ service cloud.firestore {
     function autorizzato() {
       return request.auth != null && request.auth.uid in [
         'pO1lxTf0hIgxfIJGfZEPRisbcJk1', // proprietario
-        'sUpSlooFOgT9rxLG037mwyDhnHo1'  // secondo utilizzatore
+        'sUpSlooFOgT9rxLG037mwyDhnHo1', // secondo utilizzatore
+        'kUV38OAl97fKsX176zpc78RkFI93'  // sviluppo (dati finti)
       ];
     }
     // Ognuno legge e scrive solo sotto il proprio users/{uid}:

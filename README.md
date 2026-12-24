@@ -73,6 +73,10 @@ Ogni account ha i propri dati, separati da quelli degli altri (`users/{uid}/…`
 4. **Firestore → Regole**: incolla il file aggiornato e **Pubblica**.
 5. La persona entra con email e password; con **Password dimenticata?** può sceglierne una sua.
 
+### Account di sviluppo
+
+Un account il cui UID è anche in `UID_SVILUPPO` (`js/app.js`) vede in **Altro** la scheda **Sviluppo**, con i comandi per caricare dati di esempio e per cancellare tutti i dati di quell'account. Serve a provare l'app con dati finti senza toccare quelli reali.
+
 ## Installarla sul telefono
 
 Apri il sito sul telefono e scegli **Aggiungi a schermata Home** (Safari: tasto Condividi; Chrome: menu ⋮). Si apre a tutto schermo come un'app.
