@@ -95,6 +95,8 @@ const adesso = new Date();
 const state = {
   pronto: false, user: null, tab: 'riepilogo',
   anno: adesso.getFullYear(), mese: adesso.getMonth(),
+  // Riepilogo: periodo mostrato (giorno, mese, trimestre, anno) e giorno scelto.
+  vista: 'giorno', giorno: oggi(),
   mov: [], scad: [], imp: {}, filtro: 'tutti', filtroMetodo: '', msgLogin: '',
 };
 let unsubMov = null;
@@ -124,6 +126,39 @@ function smettiDiAscoltare() {
 /* ---------- Calcoli ---------- */
 const prefMese = () => `${state.anno}-${pad(state.mese + 1)}`;
 const movMese = () => state.mov.filter((m) => m.data.startsWith(prefMese()));
+const trimestre = () => Math.floor(state.mese / 3);
+const meseDi = (m) => Number(m.data.slice(5, 7)) - 1;
+
+// Movimenti del periodo scelto nel riepilogo.
+function movPeriodo() {
+  if (state.vista === 'giorno') return state.mov.filter((m) => m.data === state.giorno);
+  if (state.vista === 'trimestre') return state.mov.filter((m) => Math.floor(meseDi(m) / 3) === trimestre());
+  if (state.vista === 'anno') return state.mov;
+  return movMese();
+}
+
+// Tiene il giorno scelto dentro il mese mostrato: oggi se possibile, altrimenti il primo del mese.
+function allineaGiorno() {
+  if (state.giorno.startsWith(prefMese())) return;
+  state.giorno = oggi().startsWith(prefMese()) ? oggi() : `${prefMese()}-01`;
+}
+
+// Sposta la vista su un anno e un mese, ricaricando i movimenti se cambia l'anno.
+function vaiA(anno, mese) {
+  const d = new Date(anno, mese, 1);
+  state.mese = d.getMonth();
+  if (d.getFullYear() !== state.anno) { state.anno = d.getFullYear(); ascoltaMov(); }
+}
+
+function etichettaPeriodo() {
+  if (state.tab === 'report') return state.anno;
+  if (state.tab === 'riepilogo') {
+    if (state.vista === 'giorno') return state.giorno === oggi() ? 'Oggi' : parseYmd(state.giorno).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' });
+    if (state.vista === 'trimestre') return `${trimestre() + 1}° trim. ${state.anno}`;
+    if (state.vista === 'anno') return state.anno;
+  }
+  return `${MESI[state.mese]} ${state.anno}`;
+}
 
 function perChiave(lista, chiave) {
   const tot = {};
@@ -169,7 +204,8 @@ function rigaScadenza(s) {
 }
 
 function vistaRiepilogo() {
-  const mov = movMese();
+  const v = state.vista;
+  const mov = movPeriodo();
   const inc = mov.filter((m) => m.tipo === 'incasso');
   const sp = mov.filter((m) => m.tipo === 'spesa');
   const tInc = somma(inc), tSp = somma(sp), utile = tInc - tSp;
@@ -177,31 +213,61 @@ function vistaRiepilogo() {
   const corse = inc.reduce((t, m) => t + (m.corse || 0), 0);
   const km = inc.reduce((t, m) => t + (m.km || 0), 0);
 
-  // Andamento giornaliero
-  const nGiorni = new Date(state.anno, state.mese + 1, 0).getDate();
-  const perGiorno = Array.from({ length: nGiorni }, () => [0, 0]);
-  mov.forEach((m) => { perGiorno[Number(m.data.slice(8)) - 1][m.tipo === 'incasso' ? 0 : 1] += m.importo; });
-  const max = Math.max(1, ...perGiorno.flat());
-  const grafico = perGiorno.map(([i, s], g) => `
-    <div class="col" title="${g + 1} ${MESI[state.mese]}: incassi ${fmt(i)}, spese ${fmt(s)}">
-      <div class="col-barre"><i class="inc" style="height:${(i / max) * 100}%"></i><i class="sp" style="height:${(s / max) * 100}%"></i></div>
-      <span>${(g + 1) % 5 === 0 || g === 0 ? g + 1 : ''}</span>
+  const chip = (id, nome) => `<button class="chip${v === id ? ' attivo' : ''}" data-a="vista" data-v="${id}">${nome}</button>`;
+  const scelta = `<div class="chips segmenti">${chip('giorno', 'Giorno')}${chip('mese', 'Mese')}${chip('trimestre', 'Trimestre')}${chip('anno', 'Anno')}</div>`;
+
+  // Testi che dipendono dal periodo
+  const eOggi = state.giorno === oggi();
+  const nomeMese = MESI[state.mese].toLowerCase();
+  const titolo = {
+    giorno: eOggi ? 'Saldo di oggi' : `Saldo di ${giornoLungo(state.giorno)}`,
+    mese: `Utile di ${nomeMese}`,
+    trimestre: `Utile ${trimestre() + 1}° trimestre ${state.anno}`,
+    anno: `Utile ${state.anno}`,
+  }[v];
+  const delPeriodo = { giorno: 'del giorno', mese: 'del mese', trimestre: 'del trimestre', anno: "dell'anno" }[v];
+  const vuoto = {
+    giorno: eOggi ? 'oggi' : `${giornoLungo(state.giorno)}`,
+    mese: `a ${nomeMese} ${state.anno}`,
+    trimestre: `nel ${trimestre() + 1}° trimestre ${state.anno}`,
+    anno: `nel ${state.anno}`,
+  }[v];
+
+  // Andamento: giorno per giorno nel mese, mese per mese nel trimestre e nell'anno.
+  let colonne = [];
+  if (v === 'mese') {
+    const nGiorni = new Date(state.anno, state.mese + 1, 0).getDate();
+    colonne = Array.from({ length: nGiorni }, (_, g) => ({ nome: `${g + 1} ${MESI[state.mese]}`, sigla: (g + 1) % 5 === 0 || g === 0 ? g + 1 : '', i: 0, s: 0 }));
+    mov.forEach((m) => { colonne[Number(m.data.slice(8)) - 1][m.tipo === 'incasso' ? 'i' : 's'] += m.importo; });
+  } else if (v !== 'giorno') {
+    const primo = v === 'trimestre' ? trimestre() * 3 : 0;
+    colonne = Array.from({ length: v === 'trimestre' ? 3 : 12 }, (_, n) => ({ nome: MESI[primo + n], sigla: MESI[primo + n].slice(0, 3), i: 0, s: 0 }));
+    mov.forEach((m) => { colonne[meseDi(m) - primo][m.tipo === 'incasso' ? 'i' : 's'] += m.importo; });
+  }
+  const max = Math.max(1, ...colonne.flatMap((c) => [c.i, c.s]));
+  const grafico = colonne.map((c) => `
+    <div class="col" title="${c.nome}: incassi ${fmt(c.i)}, spese ${fmt(c.s)}">
+      <div class="col-barre"><i class="inc" style="height:${(c.i / max) * 100}%"></i><i class="sp" style="height:${(c.s / max) * 100}%"></i></div>
+      <span>${c.sigla}</span>
     </div>`).join('');
 
+  // L'obiettivo è mensile: si mostra nelle viste giorno e mese, sugli incassi del mese.
   const ob = state.imp.obiettivo || 0;
-  const obiettivo = ob ? `
+  const incMese = somma(movMese().filter((m) => m.tipo === 'incasso'));
+  const obiettivo = ob && (v === 'giorno' || v === 'mese') ? `
     <section class="card">
-      <div class="barre-testa"><span>Obiettivo incassi del mese</span><span><b>${fmt(tInc)}</b> <small>su ${fmt(ob)}</small></span></div>
-      <div class="barra alta"><i class="giallo" style="width:${Math.min(100, (tInc / ob) * 100)}%"></i></div>
-      <p class="nota">${tInc >= ob ? 'Obiettivo raggiunto 🎉' : `Mancano ${fmt(ob - tInc)} (${num((tInc / ob) * 100)}% raggiunto)`}</p>
+      <div class="barre-testa"><span>Obiettivo incassi di ${nomeMese}</span><span><b>${fmt(incMese)}</b> <small>su ${fmt(ob)}</small></span></div>
+      <div class="barra alta"><i class="giallo" style="width:${Math.min(100, (incMese / ob) * 100)}%"></i></div>
+      <p class="nota">${incMese >= ob ? 'Obiettivo raggiunto 🎉' : `Mancano ${fmt(ob - incMese)} (${num((incMese / ob) * 100)}% raggiunto)`}</p>
     </section>` : '';
 
   const prossime = scadenzeAperte().filter((s) => giorniA(s.data) <= 30).slice(0, 4);
 
   return `
+    ${scelta}
     <section class="kpi">
       <div class="kpi-principale ${utile >= 0 ? 'pos' : 'neg'}">
-        <span>Utile di ${MESI[state.mese].toLowerCase()}</span>
+        <span>${titolo}</span>
         <strong>${fmt(utile)}</strong>
         <small>${tInc ? `Margine ${num((utile / tInc) * 100)}% sugli incassi` : 'Nessun incasso registrato'}</small>
       </div>
@@ -211,16 +277,19 @@ function vistaRiepilogo() {
     ${prossime.length ? `<section class="card"><h2>Scadenze in arrivo</h2><ul class="lista-scad">${prossime.map(rigaScadenza).join('')}</ul></section>` : ''}
     ${obiettivo}
     ${mov.length ? `
-    <section class="card">
-      <h2>Andamento giornaliero</h2>
+    ${v === 'giorno' ? `<section class="card giorno">
+      <h2><span>Movimenti del giorno</span><span>${mov.length}</span></h2>
+      <ul class="movimenti">${[...mov].sort(ordineMov).map(rigaMov).join('')}</ul>
+    </section>` : `<section class="card">
+      <h2>Andamento ${v === 'mese' ? 'giornaliero' : 'mensile'}</h2>
       <div class="grafico">${grafico}</div>
       <p class="legenda"><i class="inc"></i> Incassi <i class="sp"></i> Spese</p>
-    </section>
+    </section>`}
     <section class="card">
-      <h2>Numeri del mese</h2>
+      <h2>Numeri ${delPeriodo}</h2>
       <dl class="numeri">
-        <div><dt>Giorni lavorati</dt><dd>${giorni}</dd></div>
-        <div><dt>Incasso medio / giorno</dt><dd>${giorni ? fmt(tInc / giorni) : '–'}</dd></div>
+        ${v === 'giorno' ? '' : `<div><dt>Giorni lavorati</dt><dd>${giorni}</dd></div>
+        <div><dt>Incasso medio / giorno</dt><dd>${giorni ? fmt(tInc / giorni) : '–'}</dd></div>`}
         <div><dt>Corse</dt><dd>${corse ? num(corse) : '–'}</dd></div>
         <div><dt>Incasso medio / corsa</dt><dd>${corse ? fmt(tInc / corse) : '–'}</dd></div>
         <div><dt>Km percorsi</dt><dd>${km ? num(km, 1) : '–'}</dd></div>
@@ -230,8 +299,16 @@ function vistaRiepilogo() {
     <section class="card"><h2>Spese per categoria</h2>${barre(perChiave(sp, 'categoria'), 'sp')}</section>
     <section class="card"><h2>Incassi per tipo di pagamento</h2>${barre(perChiave(inc, 'metodo'), 'inc')}</section>
     <section class="card"><h2>Incassi per provenienza</h2>${barre(perChiave(inc, 'categoria'), 'inc')}</section>`
-    : `<section class="card vuoto-grande"><p>Nessun movimento a ${MESI[state.mese].toLowerCase()} ${state.anno}.</p><p>Tocca <b>+</b> per registrare un incasso o una spesa.</p></section>`}`;
+    : `<section class="card vuoto-grande"><p>Nessun movimento ${vuoto}.</p><p>Tocca <b>+</b> per registrare un incasso o una spesa.</p></section>`}`;
 }
+
+const ordineMov = (a, b) => b.data.localeCompare(a.data) || (b.creato?.seconds ?? b.creato ?? 0) - (a.creato?.seconds ?? a.creato ?? 0);
+const rigaMov = (m) => `
+          <li><button data-a="modMov" data-id="${m.id}">
+            <span class="pallino ${m.tipo}"></span>
+            <span class="mov-testo"><b>${esc(m.categoria)}</b><small>${esc(m.metodo || '')}${m.corse ? ` · ${m.corse} corse` : ''}${m.km ? ` · ${num(m.km, 1)} km` : ''}${m.note ? ' · ' + esc(m.note) : ''}</small></span>
+            <span class="mov-importo ${m.tipo === 'incasso' ? 'verde' : 'rosso'}">${m.tipo === 'incasso' ? '+' : '−'}${fmt(m.importo)}</span>
+          </button></li>`;
 
 function vistaMovimenti() {
   const tutti = movMese();
@@ -239,7 +316,7 @@ function vistaMovimenti() {
   const perMetodo = state.filtro === 'incasso' ? state.filtroMetodo : '';
   const mov = tutti.filter((m) => state.filtro === 'tutti' || m.tipo === state.filtro)
     .filter((m) => !perMetodo || m.metodo === perMetodo)
-    .sort((a, b) => b.data.localeCompare(a.data) || (b.creato?.seconds ?? b.creato ?? 0) - (a.creato?.seconds ?? a.creato ?? 0));
+    .sort(ordineMov);
   const chip = (v, t) => `<button class="chip${state.filtro === v ? ' attivo' : ''}" data-a="filtro" data-v="${v}">${t}</button>`;
   const chipMetodo = (v, t) => `<button class="chip${perMetodo === v ? ' attivo' : ''}" data-a="filtroMetodo" data-v="${esc(v)}">${esc(t)}</button>`;
   // Oltre ai tipi previsti, mostra quelli usati in passato e ancora presenti nel mese (es. "App").
@@ -257,12 +334,7 @@ function vistaMovimenti() {
       const saldo = somma(g.voci.filter((m) => m.tipo === 'incasso')) - somma(g.voci.filter((m) => m.tipo === 'spesa'));
       return `<section class="card giorno">
         <h2><span>${giornoLungo(g.data)}</span><span class="${saldo >= 0 ? 'verde' : 'rosso'}">${fmt(saldo)}</span></h2>
-        <ul class="movimenti">${g.voci.map((m) => `
-          <li><button data-a="modMov" data-id="${m.id}">
-            <span class="pallino ${m.tipo}"></span>
-            <span class="mov-testo"><b>${esc(m.categoria)}</b><small>${esc(m.metodo || '')}${m.corse ? ` · ${m.corse} corse` : ''}${m.km ? ` · ${num(m.km, 1)} km` : ''}${m.note ? ' · ' + esc(m.note) : ''}</small></span>
-            <span class="mov-importo ${m.tipo === 'incasso' ? 'verde' : 'rosso'}">${m.tipo === 'incasso' ? '+' : '−'}${fmt(m.importo)}</span>
-          </button></li>`).join('')}</ul>
+        <ul class="movimenti">${g.voci.map(rigaMov).join('')}</ul>
       </section>`;
     }).join('') : `<section class="card vuoto-grande"><p>Nessun movimento${state.filtro !== 'tutti' ? ' di questo tipo' : ''}${perMetodo ? ` (${esc(perMetodo)})` : ''} a ${MESI[state.mese].toLowerCase()} ${state.anno}.</p></section>`}`;
 }
@@ -381,13 +453,12 @@ function render() {
   if (!state.pronto) return;
   if (!state.user) { app.innerHTML = vistaLogin(); return; }
   const conPeriodo = ['riepilogo', 'movimenti', 'report'].includes(state.tab);
-  const etichetta = state.tab === 'report' ? state.anno : `${MESI[state.mese]} ${state.anno}`;
   app.innerHTML = `
     <header class="testata">
       <div class="logo"><span>TAXI</span>Conto</div>
       ${conPeriodo ? `<div class="periodo">
         <button data-a="periodo" data-d="-1" aria-label="Periodo precedente">‹</button>
-        <b>${etichetta}</b>
+        <b>${etichettaPeriodo()}</b>
         <button data-a="periodo" data-d="1" aria-label="Periodo successivo">›</button>
       </div>` : ''}
     </header>
@@ -414,7 +485,8 @@ function apriMov(m) {
   f.tipo.value = tipo;
   impostaTipo(f, tipo, m?.categoria, m?.metodo);
   f.importo.value = m ? String(m.importo).replace('.', ',') : '';
-  f.data.value = m?.data || oggi();
+  // Nel riepilogo giornaliero un nuovo movimento parte dal giorno che si sta guardando.
+  f.data.value = m?.data || (state.tab === 'riepilogo' && state.vista === 'giorno' ? state.giorno : oggi());
   f.corse.value = m?.corse || '';
   f.km.value = m?.km || '';
   f.note.value = m?.note || '';
@@ -457,10 +529,13 @@ const FORM = {
     (f.docId.value ? store.update('movimenti', f.docId.value, dati) : store.add('movimenti', dati)).catch(errore);
     chiudiDialoghi();
     toast(tipo === 'incasso' ? 'Incasso salvato' : 'Spesa salvata');
-    // Porta la vista sul mese del movimento, così si vede subito.
+    // Porta la vista sul giorno e sul mese del movimento, così si vede subito.
     const [a, m] = dati.data.split('-').map(Number);
-    if (a !== state.anno) { state.anno = a; state.mese = m - 1; ascoltaMov(); render(); }
-    else if (m - 1 !== state.mese && state.tab !== 'report') { state.mese = m - 1; render(); }
+    if (a !== state.anno || state.tab !== 'report') {
+      vaiA(a, m - 1);
+      state.giorno = dati.data;
+      render();
+    }
   },
 
   formScad(f) {
@@ -555,18 +630,24 @@ const AZIONI = {
   tab(el) { state.tab = el.dataset.t; render(); window.scrollTo(0, 0); },
   periodo(el) {
     const d = Number(el.dataset.d);
-    if (state.tab === 'report') { state.anno += d; ascoltaMov(); }
-    else {
-      let m = state.mese + d, a = state.anno;
-      if (m < 0) { m = 11; a--; } else if (m > 11) { m = 0; a++; }
-      state.mese = m;
-      if (a !== state.anno) { state.anno = a; ascoltaMov(); }
+    // Il passo dipende da cosa si sta guardando: anno nel report, mese nei movimenti,
+    // il periodo scelto nel riepilogo.
+    const passo = state.tab === 'report' ? 'anno' : state.tab === 'riepilogo' ? state.vista : 'mese';
+    if (passo === 'giorno') {
+      const g = parseYmd(state.giorno);
+      g.setDate(g.getDate() + d);
+      state.giorno = ymd(g);
+      vaiA(g.getFullYear(), g.getMonth());
+    } else {
+      vaiA(state.anno, state.mese + d * { mese: 1, trimestre: 3, anno: 12 }[passo]);
+      allineaGiorno();
     }
     render();
   },
+  vista(el) { state.vista = el.dataset.v; allineaGiorno(); render(); },
   filtro(el) { state.filtro = el.dataset.v; render(); },
   filtroMetodo(el) { state.filtroMetodo = el.dataset.v; render(); },
-  vaiMese(el) { state.mese = Number(el.dataset.m); state.tab = 'riepilogo'; render(); window.scrollTo(0, 0); },
+  vaiMese(el) { state.mese = Number(el.dataset.m); state.vista = 'mese'; allineaGiorno(); state.tab = 'riepilogo'; render(); window.scrollTo(0, 0); },
   chiudi: chiudiDialoghi,
 
   nuovoMov() { apriMov(null); },
