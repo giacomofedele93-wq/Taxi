@@ -1,5 +1,6 @@
 import * as store from './store.js';
 import { calcola, creaPdf, creaExcel, creaCsv } from './report.js';
+import { avviaAggiornamenti } from './aggiorna.js';
 
 /* ---------- Costanti ---------- */
 const CAT_INCASSI = [
@@ -802,6 +803,10 @@ document.addEventListener('change', (e) => {
 $('#tipiScadenza').innerHTML = TIPI_SCADENZA.map((t) => `<option value="${esc(t)}">`).join('');
 
 /* ---------- Avvio ---------- */
+// Aggiornamento automatico, mai mentre è aperta una finestra di inserimento o si sta scrivendo.
+if (avviaAggiornamenti(() => !!$('dialog[open]') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName))) {
+  setTimeout(() => toast('App aggiornata all\'ultima versione'), 600);
+}
 store.init((user) => {
   smettiDiAscoltare();
   state.pronto = true;

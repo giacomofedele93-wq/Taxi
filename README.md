@@ -90,6 +90,7 @@ Apri il sito sul telefono e scegli **Aggiungi a schermata Home** (Safari: tasto 
 | `css/style.css` | Stile (chiaro e scuro automatico) |
 | `js/app.js` | Viste, calcoli, azioni |
 | `js/store.js` | Accesso ai dati: Firebase oppure localStorage in demo |
+| `js/aggiorna.js` | Aggiornamento automatico: controlla se sul sito c'è una versione nuova e ricarica l'app (se aggiungi un file all'app, aggiungilo anche all'elenco `FILE`) |
 | `js/report.js` | Calcoli del report ed esportazione PDF / Excel / CSV (librerie jsPDF e SheetJS caricate da cdnjs alla prima esportazione) |
 | `js/firebase-config.js` | Configurazione del tuo progetto Firebase |
 | `firestore.rules` | Regole di sicurezza da pubblicare su Firestore |
