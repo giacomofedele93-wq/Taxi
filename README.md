@@ -9,6 +9,7 @@ Sito statico (HTML, CSS, JavaScript senza build) pubblicabile su **GitHub Pages*
 - **Movimenti**: inserimento rapido di incassi e spese (tasto `+`), modifica, eliminazione, filtro per tipo.
 - **Scadenze**: assicurazione, bollo, revisione, tassametro, rate, INPS… con ripetizione automatica e registrazione della spesa quando la segni come fatta.
 - **Report**: per giorno, mese, trimestre o anno, con totali, commissioni ed esportazione in PDF (prima pagina di riepilogo, poi l'elenco dei movimenti), Excel e CSV.
+- **Turni** (taxi di Roma Capitale): impostando tipo di turno, gruppo e licenza in Altro → Il mio turno, l'app mostra il turno del giorno, il calendario settimanale, riposi e cambi turno (anche tra le scadenze in arrivo) e un riassunto delle regole.
 - **Tipi di pagamento**: ogni account gestisce i propri in Altro → Tipi di pagamento (aggiungi, togli, riordina), con la percentuale di commissione calcolata sugli incassi nel report.
 - **Altro**: obiettivo mensile, backup completo in JSON, uscita dall'account.
 
@@ -91,6 +92,8 @@ Apri il sito sul telefono e scegli **Aggiungi a schermata Home** (Safari: tasto 
 | `js/app.js` | Viste, calcoli, azioni |
 | `js/store.js` | Accesso ai dati: Firebase oppure localStorage in demo |
 | `js/aggiorna.js` | Aggiornamento automatico: controlla se sul sito c'è una versione nuova e ricarica l'app (se aggiungi un file all'app, aggiungilo anche all'elenco `FILE`) |
+| `js/turni.js` | Turno del giorno, riposi, cambi turno e regole riassunte |
+| `js/turni-dati.js` | Prospetto dei turni, generato con `python3 strumenti/turni_da_md.py Prospetto.md > js/turni-dati.js` dal testo della determinazione (da rifare a ogni nuova turnazione; regole e avvisi in `js/turni.js` vanno aggiornati a mano) |
 | `js/report.js` | Calcoli del report ed esportazione PDF / Excel / CSV (librerie jsPDF e SheetJS caricate da cdnjs alla prima esportazione) |
 | `js/firebase-config.js` | Configurazione del tuo progetto Firebase |
 | `firestore.rules` | Regole di sicurezza da pubblicare su Firestore |

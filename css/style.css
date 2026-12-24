@@ -137,6 +137,24 @@ i.giallo { background: var(--giallo); }
 .mov-testo small { font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mov-importo { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
 .kpi-box small { display: block; margin-top: 2px; font-size: .75rem; color: var(--tenue); }
+/* Turni */
+.turno-grande { margin: 2px 0 4px; font-size: clamp(1.6rem, 8vw, 2.1rem); font-weight: 800; font-variant-numeric: tabular-nums; }
+.turno-grande.rosso { color: var(--rosso); }
+.settimana { list-style: none; margin: 0 0 10px; padding: 0; }
+.settimana li { display: flex; align-items: baseline; gap: 10px; padding: 10px 8px; border-bottom: 1px solid var(--bordo); border-radius: 8px; }
+.settimana li.oggi { background: color-mix(in srgb, var(--giallo) 18%, transparent); border-bottom-color: transparent; }
+.settimana li.riposo .sett-turno { color: var(--rosso); }
+.sett-giorno { width: 6.4em; font-weight: 600; text-transform: capitalize; white-space: nowrap; }
+.sett-turno { flex: 1; min-width: 0; }
+.sett-turno small { display: block; font-size: .75rem; color: var(--tenue); }
+.sett-orario { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.regole { margin: 0 8px 12px; padding-left: 1.2em; font-size: .9rem; line-height: 1.45; }
+.movimenti .regole li { margin-bottom: 6px; border: 0; }
+.griglia-turno { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; margin-bottom: 14px; }
+.griglia-turno .largo { grid-column: 1 / -1; }
+.campo small { font-weight: 400; color: var(--tenue); }
+.spunta { display: flex; align-items: center; gap: 8px; font-size: .9rem; }
+.spunta input { width: 18px; height: 18px; accent-color: var(--giallo-scuro); }
 .freccia { width: 1em; color: var(--tenue); text-align: center; }
 .tabella-wrap.dettaglio { margin: 0 8px 10px; }
 .mov-importo small { display: block; font-size: .75rem; font-weight: 400; color: var(--tenue); }

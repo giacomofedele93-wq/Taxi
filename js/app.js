@@ -1,6 +1,7 @@
 import * as store from './store.js';
 import { calcola, creaPdf, creaExcel, creaCsv, CAT_COMMISSIONI } from './report.js';
 import { avviaAggiornamenti } from './aggiorna.js';
+import * as turni from './turni.js';
 
 /* ---------- Costanti ---------- */
 const CAT_INCASSI = [
@@ -91,6 +92,7 @@ const ICONE = {
   scadenze: 'M7 3v4M17 3v4M3 10h18M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z',
   report: 'M6 2h9l5 5v15H6zM14 2v6h6M9 13h6M9 17h6',
   altro: 'M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M14 4v4M6 10v4M16 16v4',
+  turni: 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z',
 };
 const icona = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONE[n]}"/></svg>`;
 
@@ -105,6 +107,8 @@ const state = {
   vistaReport: 'anno',
   // Report: tipo di pagamento di cui è aperto il dettaglio delle commissioni.
   dettaglioComm: '',
+  // Turni: sabato della settimana mostrata (vuoto = quella di oggi) e regola aperta.
+  settimanaTurni: '', regolaAperta: -1,
   mov: [], scad: [], imp: {}, filtro: 'tutti', filtroMetodo: '', msgLogin: '',
 };
 let unsubMov = null;
@@ -163,7 +167,99 @@ function vaiA(anno, mese) {
   if (d.getFullYear() !== state.anno) { state.anno = d.getFullYear(); ascoltaMov(); }
 }
 
+/* ---------- Turni ---------- */
+const profiloTurno = () => state.imp.turno || null;
+const giornoBreve = (s) => parseYmd(s).toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short' });
+// Settimana (sabato-venerdì) mostrata nella scheda Turni, sempre dentro il periodo del prospetto.
+function settimanaTurni() {
+  const s = state.settimanaTurni || turni.sabatoDi(oggi());
+  return s < turni.INIZIO ? turni.INIZIO : s > turni.FINE ? turni.sabatoDi(turni.FINE) : s;
+}
+function etichettaSettimana() {
+  const dal = parseYmd(settimanaTurni()), al = parseYmd(turni.piuGiorni(settimanaTurni(), 6));
+  const mese = (d) => d.toLocaleDateString('it-IT', { month: 'short' });
+  return `${dal.getDate()}${dal.getMonth() === al.getMonth() ? '' : ' ' + mese(dal)}–${al.getDate()} ${mese(al)} ${al.getFullYear()}`;
+}
+// Testi di un evento dei turni (riposo, cambio turno, inizio della turnazione).
+function testoEvento(e) {
+  if (e.tipo === 'riposo') return {
+    quando: e.dal, titolo: 'Riposo: licenza non in servizio',
+    info: e.dal === e.al ? giornoBreve(e.dal) : `da ${giornoBreve(e.dal)} a ${giornoBreve(e.al)}`,
+  };
+  return {
+    quando: e.data, titolo: `${e.tipo === 'inizio' ? 'Nuova turnazione' : 'Cambio turno'}: ${e.turno.nome} (T${e.turno.turno})`,
+    info: `${giornoBreve(e.data)} · ${e.turno.orario}`,
+  };
+}
+function rigaEvento(e) {
+  const t = testoEvento(e), g = giorniA(t.quando);
+  return `<li class="scad">
+    <button class="scad-corpo" data-a="tab" data-t="turni">
+      <span class="scad-titolo">${t.titolo}</span>
+      <span class="scad-info">${t.info}</span>
+    </button>
+    <span class="badge${g <= 7 ? ' ambra' : ''}">${g < 0 ? 'In corso' : g === 0 ? 'Oggi' : `Tra ${g} g`}</span>
+  </li>`;
+}
+// Promemoria dai turni per le scadenze: riposi e cambi turno che iniziano entro 7 giorni (o già in corso).
+const promemoriaTurni = () => turni.eventi(profiloTurno(), oggi(), 8).filter((e) => giorniA(e.dal || e.data) <= 7);
+
+// Riquadro del turno di un giorno, per la schermata principale.
+function cardTurno(data) {
+  const p = profiloTurno();
+  if (!turni.profiloCompleto(p)) return '';
+  const t = turni.turnoDel(data, p);
+  const testa = `<h2><span>${data === oggi() ? 'Turno di oggi' : `Turno di ${giornoBreve(data)}`}</span><button class="btn mini" data-a="tab" data-t="turni">Calendario</button></h2>`;
+  if (!t) return `<section class="card">${testa}<p class="nota">Il prospetto dei turni va dal ${dataBreve(turni.INIZIO)} al ${dataBreve(turni.FINE)}.</p></section>`;
+  return `<section class="card">${testa}
+      <p class="turno-grande${t.riposo ? ' rosso' : ''}">${t.riposo ? 'Riposo' : t.orario}</p>
+      <p class="nota">${t.riposo ? `Licenza non in servizio (riduzione organico). Il tuo turno sarebbe T${t.turno} ${t.nome}, ${t.orario}.`
+        : `Turno ${t.turno} · ${t.nome} · più 1 ora di flessibilità prima e dopo`}</p>
+      ${t.riduzione ? '<p class="nota">In questo giorno c\'è una riduzione organico: inserisci il numero di licenza in <b>Altro → Il mio turno</b> per sapere se riposi.</p>' : ''}
+      ${t.nota ? `<p class="nota">${esc(t.nota)}</p>` : ''}
+    </section>`;
+}
+
+function vistaTurni() {
+  const p = profiloTurno(), completo = turni.profiloCompleto(p);
+  const sab = settimanaTurni();
+  const settimana = completo ? Array.from({ length: 7 }, (_, i) => turni.turnoDel(turni.piuGiorni(sab, i), p)).filter(Boolean) : [];
+  const prossimi = completo ? turni.eventi(p, oggi(), 6) : [];
+  const tipo = turni.TIPI.find(([id]) => id === p?.tipo)?.[1] || '';
+  return `
+    ${completo ? `<section class="card">
+      <h2><span>Settimana ${etichettaSettimana()}</span>${sab === turni.sabatoDi(oggi()) || oggi() < turni.INIZIO || oggi() > turni.FINE ? '' : '<button class="btn mini" data-a="settimanaOggi">Oggi</button>'}</h2>
+      <ul class="settimana">${settimana.map((t) => `<li class="${t.data === oggi() ? 'oggi' : ''}${t.riposo ? ' riposo' : ''}">
+        <span class="sett-giorno">${giornoBreve(t.data)}</span>
+        <span class="sett-turno">${t.riposo ? 'Riposo' : `T${t.turno} ${t.nome}`}${t.riduzione ? ' <small>riduzione organico</small>' : ''}${t.nota ? ' <small>vedi avviso</small>' : ''}</span>
+        <span class="sett-orario">${t.riposo ? '–' : t.orario}</span>
+      </li>`).join('')}</ul>
+      ${settimana.filter((t) => t.nota).map((t) => `<p class="nota"><b>${giornoBreve(t.data)}:</b> ${esc(t.nota)}</p>`).join('')}
+      ${settimana.some((t) => t.riduzione) ? '<p class="nota">Nei giorni con "riduzione organico" riposa una parte delle licenze: inserisci il numero di licenza in <b>Altro → Il mio turno</b> per sapere se tocca a te.</p>' : ''}
+      <p class="nota">${esc(tipo)}${p.tipo === 'ordinario' ? `, gruppo ${pad(p.gruppo)}` : ''}${p.licenza ? `, licenza ${p.mu ? 'MU ' : ''}${p.licenza}` : ''}. Orari senza la flessibilità (1 ora prima e 1 ora dopo).</p>
+    </section>
+    <section class="card">
+      <h2>Prossimi riposi e cambi turno</h2>
+      ${prossimi.length ? `<ul class="lista-scad">${prossimi.map(rigaEvento).join('')}</ul>` : '<p class="vuoto">Niente in programma nel periodo del prospetto.</p>'}
+    </section>` : `<section class="card">
+      <h2>Il mio turno</h2>
+      <p class="nota">Indica il tuo tipo di turno, il gruppo e il numero di licenza: vedrai il turno di ogni giorno, i riposi e i cambi turno del prospetto ${dataBreve(turni.INIZIO)} – ${dataBreve(turni.FINE)}.</p>
+      <button class="btn primario" data-a="tab" data-t="altro">Imposta in Altro</button>
+    </section>`}
+    <section class="card">
+      <h2>Regole dei turni</h2>
+      <ul class="movimenti">${turni.REGOLE.map(([titolo, punti], i) => `<li>
+        <button data-a="regola" data-i="${i}" aria-expanded="${state.regolaAperta === i}">
+          <span class="mov-testo"><b>${esc(titolo)}</b></span><span class="freccia">${state.regolaAperta === i ? '▾' : '▸'}</span>
+        </button>
+        ${state.regolaAperta === i ? `<ul class="regole">${punti.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+      </li>`).join('')}</ul>
+      <p class="nota">${esc(turni.FONTE)}</p>
+    </section>`;
+}
+
 function etichettaPeriodo() {
+  if (state.tab === 'turni') return etichettaSettimana();
   const v = vistaCorrente();
   if (v === 'giorno') return state.giorno === oggi() ? 'Oggi' : parseYmd(state.giorno).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' });
   if (v === 'trimestre') return `${trimestre() + 1}° trim. ${state.anno}`;
@@ -300,6 +396,7 @@ function vistaRiepilogo() {
     </section>` : '';
 
   const prossime = scadenzeAperte().filter((s) => giorniA(s.data) <= 30).slice(0, 4);
+  const daiTurni = promemoriaTurni();
 
   return `
     ${scelta}
@@ -312,7 +409,8 @@ function vistaRiepilogo() {
       <div class="kpi-box"><span>Incassi</span><strong class="verde">${fmt(tInc)}</strong></div>
       <div class="kpi-box"><span>Spese</span><strong class="rosso">${fmt(tSp)}</strong>${tComm ? `<small>di cui commissioni ${fmt(tComm)}</small>` : ''}</div>
     </section>
-    ${prossime.length ? `<section class="card"><h2>Scadenze in arrivo</h2><ul class="lista-scad">${prossime.map(rigaScadenza).join('')}</ul></section>` : ''}
+    ${v === 'giorno' ? cardTurno(state.giorno) : ''}
+    ${prossime.length || daiTurni.length ? `<section class="card"><h2>Scadenze in arrivo</h2><ul class="lista-scad">${daiTurni.map(rigaEvento).join('')}${prossime.map(rigaScadenza).join('')}</ul></section>` : ''}
     ${obiettivo}
     ${mov.length ? `
     ${v === 'giorno' ? `<section class="card giorno">
@@ -388,7 +486,9 @@ function vistaMovimenti() {
 function vistaScadenze() {
   const aperte = scadenzeAperte();
   const fatte = state.scad.filter((s) => s.fatta).sort((a, b) => b.data.localeCompare(a.data));
+  const daiTurni = promemoriaTurni();
   return `
+    ${daiTurni.length ? `<section class="card"><h2>Dai turni</h2><ul class="lista-scad">${daiTurni.map(rigaEvento).join('')}</ul></section>` : ''}
     <section class="card">
       <h2><span>Da fare</span><button class="btn mini primario" data-a="nuovaScad">+ Aggiungi</button></h2>
       ${aperte.length ? `<ul class="lista-scad">${aperte.map(rigaScadenza).join('')}</ul>`
@@ -499,6 +599,22 @@ function vistaAltro() {
       </form>
     </section>
     <section class="card">
+      <h2>Il mio turno</h2>
+      <p class="nota">Serve a mostrarti il turno del giorno, il calendario, i riposi e i cambi turno (prospetto ${dataBreve(turni.INIZIO)} – ${dataBreve(turni.FINE)}). Con la licenza si calcolano i riposi per riduzione organico.</p>
+      <form id="formTurno">
+        <div class="griglia-turno">
+          <label class="campo largo">Tipo di turno
+            <select name="tipo"><option value="">Non impostato</option>${turni.TIPI.map(([id, nome]) => `<option value="${id}"${state.imp.turno?.tipo === id ? ' selected' : ''}>${esc(nome)}</option>`).join('')}</select></label>
+          <label class="campo">Gruppo <small>(turno ordinario)</small>
+            <select name="gruppo"><option value="">–</option>${Array.from({ length: 20 }, (_, i) => `<option value="${i + 1}"${state.imp.turno?.gruppo === i + 1 ? ' selected' : ''}>${pad(i + 1)}</option>`).join('')}</select></label>
+          <label class="campo">Numero di licenza
+            <input name="licenza" type="text" inputmode="numeric" placeholder="es. 3456" value="${state.imp.turno?.licenza || ''}"></label>
+          <label class="spunta largo"><input name="mu" type="checkbox"${state.imp.turno?.mu ? ' checked' : ''}> Licenza MU</label>
+        </div>
+        <button class="btn primario" type="submit">Salva turno</button>
+      </form>
+    </section>
+    <section class="card">
       <h2>Tipi di pagamento</h2>
       <p class="nota">Sono i tipi proposti quando registri un incasso. Accanto a ognuno puoi indicare la percentuale di commissione trattenuta, usata nel report (vuoto = nessuna). Togliere un tipo non modifica i movimenti già registrati.</p>
       <ul class="metodi">${metodiIncasso().map((m, i, l) => `<li>
@@ -556,14 +672,14 @@ function vistaLogin() {
   </div>`;
 }
 
-const VISTE = { riepilogo: vistaRiepilogo, movimenti: vistaMovimenti, scadenze: vistaScadenze, report: vistaReport, altro: vistaAltro };
-const TAB = [['riepilogo', 'Riepilogo'], ['movimenti', 'Movimenti'], ['scadenze', 'Scadenze'], ['report', 'Report'], ['altro', 'Altro']];
+const VISTE = { riepilogo: vistaRiepilogo, movimenti: vistaMovimenti, turni: vistaTurni, scadenze: vistaScadenze, report: vistaReport, altro: vistaAltro };
+const TAB = [['riepilogo', 'Riepilogo'], ['movimenti', 'Movimenti'], ['turni', 'Turni'], ['scadenze', 'Scadenze'], ['report', 'Report'], ['altro', 'Altro']];
 
 function render() {
   const app = $('#app');
   if (!state.pronto) return;
   if (!state.user) { app.innerHTML = vistaLogin(); return; }
-  const conPeriodo = ['riepilogo', 'movimenti', 'report'].includes(state.tab);
+  const conPeriodo = ['riepilogo', 'movimenti', 'report'].includes(state.tab) || (state.tab === 'turni' && turni.profiloCompleto(profiloTurno()));
   app.innerHTML = `
     <header class="testata">
       <div class="logo"><span>TAXI</span>Conto</div>
@@ -667,6 +783,17 @@ const FORM = {
     toast(v ? 'Obiettivo salvato' : 'Obiettivo rimosso');
   },
 
+  formTurno(f) {
+    const tipo = f.tipo.value, gruppo = Number(f.gruppo.value) || 0;
+    const testo = f.licenza.value.trim();
+    const licenza = testo ? Number(testo) : 0;
+    if (testo && !(Number.isInteger(licenza) && licenza > 0)) { toast('Numero di licenza non valido'); f.licenza.focus(); return; }
+    if (tipo === 'ordinario' && !gruppo) { toast('Scegli il gruppo'); f.gruppo.focus(); return; }
+    if ((tipo === 'mattina' || tipo === 'pomeriggio') && !licenza) { toast('Per il turno fisso serve il numero di licenza (pari o dispari)'); f.licenza.focus(); return; }
+    store.set('impostazioni', 'main', { turno: { tipo, gruppo, licenza, mu: f.mu.checked } }).catch(errore);
+    toast(tipo ? 'Turno salvato' : 'Turno rimosso');
+  },
+
   formMetodo(f) {
     const nome = f.nome.value.trim().replace(/\s+/g, ' ');
     if (!nome) { toast('Scrivi il nome del tipo di pagamento'); f.nome.focus(); return; }
@@ -752,6 +879,13 @@ const AZIONI = {
   tab(el) { state.tab = el.dataset.t; render(); window.scrollTo(0, 0); },
   periodo(el) {
     const d = Number(el.dataset.d);
+    if (state.tab === 'turni') {
+      // Una settimana alla volta, senza uscire dal periodo del prospetto.
+      const s = turni.piuGiorni(settimanaTurni(), 7 * d);
+      if (s >= turni.INIZIO && s <= turni.FINE) state.settimanaTurni = s;
+      render();
+      return;
+    }
     // Il passo dipende dal periodo scelto nella scheda aperta (mese nei movimenti).
     const passo = vistaCorrente();
     if (passo === 'giorno') {
@@ -778,6 +912,8 @@ const AZIONI = {
     salvaMetodi(lista.filter((m) => m !== nome));
   },
   vista(el) { state.vista = el.dataset.v; allineaGiorno(); render(); },
+  regola(el) { const i = Number(el.dataset.i); state.regolaAperta = state.regolaAperta === i ? -1 : i; render(); },
+  settimanaOggi() { state.settimanaTurni = ''; render(); },
   dettaglioComm(el) { state.dettaglioComm = state.dettaglioComm === el.dataset.v ? '' : el.dataset.v; render(); },
   vistaReport(el) { state.vistaReport = el.dataset.v; allineaGiorno(); render(); },
   filtro(el) { state.filtro = el.dataset.v; render(); },
