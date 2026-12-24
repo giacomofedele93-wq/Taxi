@@ -286,3 +286,15 @@ dialog h2 { font-size: 1.15rem; margin: 0; }
 .campo.grande input { height: auto; }
 .campo input[type="date"] { -webkit-appearance: none; appearance: none; display: block; }
 .campo input[type="date"]::-webkit-date-and-time-value { text-align: left; min-height: 1.4em; }
+
+/* Movimenti: scelta tra elenco e report. Veicolo. */
+.chips.sezioni { margin-bottom: 14px; }
+.km-attuali { margin-bottom: 12px; }
+.km-attuali span { font-size: .85rem; color: var(--tenue); }
+.km-attuali strong { display: block; font-size: 1.9rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.km-attuali small { color: var(--tenue); font-size: .8rem; }
+form.sotto { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--bordo); }
+.card .kpi-box { background: var(--sfondo); }
+.nota.sopra, .barre + .nota { margin-top: 14px; }
+.card > .btn { margin-top: 12px; }
+.lista-scad span.scad-corpo { cursor: default; }

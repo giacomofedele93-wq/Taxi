@@ -26,6 +26,12 @@ const TIPI_SCADENZA = [
   'Assicurazione RC', 'Bollo auto', 'Revisione', 'Verifica tassametro', 'Tagliando',
   'Rinnovo patente / KB', 'Rata auto', 'Contributi INPS', 'F24 / tasse', 'Quota radiotaxi',
 ];
+// Veicolo: spese che riguardano l'auto, e quelle in cui ha senso annotare i km del contachilometri.
+const CAT_CARBURANTE = 'Carburante / ricarica';
+const CAT_VEICOLO = [CAT_CARBURANTE, 'Manutenzione e tagliandi', 'Pneumatici', 'Assicurazione', 'Bollo', 'Lavaggio', 'Rata / leasing auto'];
+const CAT_INTERVENTI = ['Manutenzione e tagliandi', 'Pneumatici'];
+const ALIMENTAZIONI = ['Benzina', 'Diesel', 'GPL', 'Metano', 'Ibrida', 'Elettrica'];
+const INTERVENTI_TIPICI = ['Tagliando', 'Cambio olio', 'Gomme', 'Pastiglie freni', 'Cinghia di distribuzione', 'Filtri'];
 const MESI = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
 const PASSO_MESI = { mensile: 1, trimestrale: 3, semestrale: 6, annuale: 12 };
 
@@ -93,6 +99,7 @@ const ICONE = {
   report: 'M6 2h9l5 5v15H6zM14 2v6h6M9 13h6M9 17h6',
   altro: 'M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M14 4v4M6 10v4M16 16v4',
   turni: 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z',
+  veicolo: 'M5 11l1.5-4.5A2 2 0 0 1 8.4 5h7.2a2 2 0 0 1 1.9 1.5L19 11M3 17v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4M3 17h18M6 17v2M18 17v2M7 14h.01M17 14h.01',
 };
 const icona = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONE[n]}"/></svg>`;
 
@@ -105,6 +112,10 @@ const state = {
   vista: 'giorno', giorno: oggi(),
   // Report: periodo mostrato ed esportato.
   vistaReport: 'anno',
+  // Movimenti: sezione aperta (elenco o report).
+  sezMov: 'elenco',
+  // Veicolo: modulo dei dati aperto.
+  veicoloAperto: false,
   // Report: tipo di pagamento di cui è aperto il dettaglio delle commissioni.
   dettaglioComm: '',
   // Altro: tipo di pagamento aperto in modifica, con i valori non ancora salvati.
@@ -192,7 +203,9 @@ function movPeriodo(vista = state.vista) {
 }
 
 // Periodo usato dalla scheda aperta: quello scelto nel riepilogo o nel report, il mese altrove.
-const vistaCorrente = () => (state.tab === 'report' ? state.vistaReport : state.tab === 'riepilogo' ? state.vista : 'mese');
+// Il report sta dentro la scheda Movimenti, accanto all'elenco.
+const inReport = () => state.tab === 'movimenti' && state.sezMov === 'report';
+const vistaCorrente = () => (state.tab === 'veicolo' ? 'anno' : inReport() ? state.vistaReport : state.tab === 'riepilogo' ? state.vista : 'mese');
 
 // Tiene il giorno scelto dentro il mese mostrato: oggi se possibile, altrimenti il primo del mese.
 function allineaGiorno() {
@@ -454,7 +467,7 @@ function vistaRiepilogo() {
       <div class="kpi-box"><span>Spese</span><strong class="rosso">${fmt(tSp)}</strong>${tComm ? `<small>di cui commissioni e fissi ${fmt(tComm)}</small>` : ''}</div>
     </section>
     ${v === 'giorno' ? cardTurno(state.giorno) : ''}
-    ${prossime.length || daiTurni.length ? `<section class="card"><h2>Scadenze in arrivo</h2><ul class="lista-scad">${daiTurni.map(rigaEvento).join('')}${prossime.map(rigaScadenza).join('')}</ul></section>` : ''}
+    ${prossime.length || daiTurni.length || promemoriaKmVicini().length ? `<section class="card"><h2>Scadenze in arrivo</h2><ul class="lista-scad">${daiTurni.map(rigaEvento).join('')}${promemoriaKmVicini().map((p) => rigaPromemoriaKm(p)).join('')}${prossime.map(rigaScadenza).join('')}</ul></section>` : ''}
     ${obiettivo}
     ${mov.length ? `
     ${v === 'giorno' ? `<section class="card giorno">
@@ -486,7 +499,7 @@ const ordineMov = (a, b) => b.data.localeCompare(a.data) || (b.creato?.seconds ?
 const rigaMov = (m) => `
           <li>${m.calcolata ? '<div class="mov-riga">' : `<button data-a="modMov" data-id="${m.id}">`}
             <span class="pallino ${m.tipo}"></span>
-            <span class="mov-testo"><b>${esc(m.categoria)}</b><small>${esc(m.metodo || '')}${m.corse ? ` · ${m.corse} corse` : ''}${m.km ? ` · ${num(m.km, 1)} km` : ''}${m.note ? ' · ' + esc(m.note) : ''}</small></span>
+            <span class="mov-testo"><b>${esc(m.categoria)}</b><small>${esc(m.metodo || '')}${m.corse ? ` · ${m.corse} corse` : ''}${m.km ? ` · ${num(m.km, 1)} km` : ''}${m.litri ? ` · ${num(m.litri, 2)} ${unitaCarburante()}` : ''}${m.kmVeicolo ? ` · a ${num(m.kmVeicolo)} km` : ''}${m.note ? ' · ' + esc(m.note) : ''}</small></span>
             <span class="mov-importo ${m.tipo === 'incasso' ? 'verde' : 'rosso'}">${m.tipo === 'incasso' ? '+' : '−'}${fmt(m.importo)}${commissione(m) ? `<small>comm. −${fmt(commissione(m))}</small>` : ''}</span>
           ${m.calcolata ? '</div>' : '</button>'}</li>`;
 
@@ -527,12 +540,157 @@ function vistaMovimenti() {
     }).join('') : `<section class="card vuoto-grande"><p>Nessun movimento${state.filtro !== 'tutti' ? ' di questo tipo' : ''}${perMetodo ? ` (${esc(perMetodo)})` : ''} a ${MESI[state.mese].toLowerCase()} ${state.anno}.</p></section>`}`;
 }
 
+/* ---------- Veicolo ---------- */
+const veicolo = () => state.imp.veicolo || {};
+// Si scrive sempre il veicolo intero: in modalità demo le impostazioni non vengono fuse in profondità.
+const salvaVeicolo = (dati) => store.set('impostazioni', 'main', { veicolo: { ...veicolo(), ...dati } }).catch(errore);
+const unitaCarburante = () => ({ Elettrica: 'kWh', Metano: 'kg' }[veicolo().alimentazione] || 'L');
+const kmAttuali = () => veicolo().km || 0;
+const promemoriaKm = () => (veicolo().promemoria || []).map((p, i) => ({ ...p, i, mancano: p.ultimo + p.ogni - kmAttuali() }))
+  .sort((a, b) => a.mancano - b.mancano);
+// Scadenze a data che riguardano l'auto: per titolo o per categoria di spesa.
+const scadenzeVeicolo = () => scadenzeAperte().filter((s) => CAT_VEICOLO.includes(s.categoria)
+  || /assicur|bollo|revision|tassametr|tagliand|gomm|pneumat|collaudo|leasing|rata auto/i.test(s.titolo));
+
+function rigaPromemoriaKm(p, conAzioni) {
+  const badge = !kmAttuali() ? '<span class="badge">Km non impostati</span>'
+    : p.mancano <= 0 ? `<span class="badge rosso">Superato di ${num(-p.mancano)} km</span>`
+      : `<span class="badge${p.mancano <= 1500 ? ' ambra' : ''}">Tra ${num(p.mancano)} km</span>`;
+  return `<li class="scad">
+    <${conAzioni ? 'span' : 'button data-a="tab" data-t="veicolo"'} class="scad-corpo">
+      <span class="scad-titolo">${esc(p.nome)}</span>
+      <span class="scad-info">a ${num(p.ultimo + p.ogni)} km · ogni ${num(p.ogni)} km</span>
+    </${conAzioni ? 'span' : 'button'}>
+    ${badge}${conAzioni ? `<button class="btn mini" data-a="promemoriaFatto" data-i="${p.i}">Fatto</button><button class="btn mini pericolo" data-a="promemoriaTogli" data-i="${p.i}" aria-label="Elimina ${esc(p.nome)}">✕</button>` : ''}
+  </li>`;
+}
+// Promemoria a chilometri da mostrare tra le scadenze in arrivo: quelli entro 1.000 km o superati.
+const promemoriaKmVicini = () => (kmAttuali() ? promemoriaKm().filter((p) => p.mancano <= 1000) : []);
+
+// Consumi dell'anno caricato, dai rifornimenti con i km del contachilometri (metodo del pieno:
+// quello che metti a ogni rifornimento è quello che hai consumato dal precedente).
+function consumi(mov) {
+  const rif = mov.filter((m) => m.tipo === 'spesa' && !m.calcolata && m.categoria === CAT_CARBURANTE);
+  const conQ = rif.filter((m) => m.litri > 0);
+  const tappe = rif.filter((m) => m.kmVeicolo > 0).sort((a, b) => a.kmVeicolo - b.kmVeicolo);
+  const out = { n: rif.length, spesa: somma(rif), quantita: conQ.reduce((t, m) => t + m.litri, 0), prezzo: 0, km: 0, per100: 0, resa: 0, costoKm: 0 };
+  if (out.quantita) out.prezzo = somma(conQ) / out.quantita;
+  if (tappe.length >= 2) {
+    const dopo = tappe.slice(1);
+    out.km = tappe[tappe.length - 1].kmVeicolo - tappe[0].kmVeicolo;
+    const q = dopo.reduce((t, m) => t + (m.litri || 0), 0);
+    if (out.km > 0) {
+      out.costoKm = somma(dopo) / out.km;
+      // Il consumo si calcola solo se ogni rifornimento ha la quantità.
+      if (q && dopo.every((m) => m.litri > 0)) { out.per100 = (q / out.km) * 100; out.resa = out.km / q; }
+    }
+  }
+  return out;
+}
+
+function vistaVeicolo() {
+  const v = veicolo(), u = unitaCarburante(), mov = movimenti();
+  const spese = mov.filter((m) => m.tipo === 'spesa' && CAT_VEICOLO.includes(m.categoria));
+  const tot = somma(spese), tInc = somma(mov.filter((m) => m.tipo === 'incasso'));
+  const c = consumi(mov);
+  // Km dell'anno: quelli indicati negli incassi, altrimenti la differenza tra i km del contachilometri annotati.
+  const kmInc = mov.reduce((t, m) => t + (m.tipo === 'incasso' ? m.km || 0 : 0), 0);
+  const conKm = mov.filter((m) => m.kmVeicolo > 0).map((m) => m.kmVeicolo);
+  const kmAnno = kmInc || (conKm.length > 1 ? Math.max(...conKm) - Math.min(...conKm) : 0);
+  const perCat = Object.entries(spese.reduce((o, m) => { o[m.categoria] = (o[m.categoria] || 0) + m.importo; return o; }, {})).sort((a, b) => b[1] - a[1]);
+  const interventi = mov.filter((m) => m.tipo === 'spesa' && CAT_INTERVENTI.includes(m.categoria)).sort(ordineMov);
+  const aKm = promemoriaKm(), aData = scadenzeVeicolo();
+  const nome = [v.modello, v.targa].filter(Boolean).join(' · ');
+  return `
+    <section class="card">
+      <h2><span>${nome ? esc(nome) : 'Il mio veicolo'}</span><button class="btn mini" data-a="veicoloModifica">${state.veicoloAperto || !nome ? 'Chiudi' : 'Modifica'}</button></h2>
+      <div class="km-attuali">
+        <span>Contachilometri</span>
+        <strong>${kmAttuali() ? `${num(kmAttuali())} km` : '–'}</strong>
+        <small>${v.kmData ? `aggiornato il ${dataBreve(v.kmData)}` : 'Indica i km attuali per i promemoria a chilometri'}${v.alimentazione ? ` · ${esc(v.alimentazione)}` : ''}</small>
+      </div>
+      <form id="formKm" class="riga-form">
+        <input name="km" type="number" inputmode="numeric" min="0" step="1" placeholder="Km di oggi" aria-label="Chilometri attuali del contachilometri">
+        <button class="btn primario" type="submit">Aggiorna km</button>
+      </form>
+      ${state.veicoloAperto || !nome ? `<form id="formVeicolo" class="sotto">
+        <div class="griglia-turno">
+          <label class="campo largo">Marca e modello
+            <input name="modello" type="text" maxlength="40" placeholder="es. Toyota Corolla" value="${esc(v.modello || '')}"></label>
+          <label class="campo">Targa
+            <input name="targa" type="text" maxlength="10" autocapitalize="characters" placeholder="es. AB123CD" value="${esc(v.targa || '')}"></label>
+          <label class="campo">Alimentazione
+            <select name="alimentazione"><option value="">–</option>${ALIMENTAZIONI.map((a) => `<option${v.alimentazione === a ? ' selected' : ''}>${a}</option>`).join('')}</select></label>
+        </div>
+        <button class="btn primario" type="submit">Salva veicolo</button>
+      </form>` : ''}
+    </section>
+
+    <section class="card">
+      <h2>Costi del veicolo nel ${state.anno}</h2>
+      <div class="kpi">
+        <div class="kpi-box"><span>Totale</span><strong class="rosso">${fmt(tot)}</strong>${tInc ? `<small>${num((tot / tInc) * 100)}% degli incassi</small>` : ''}</div>
+        <div class="kpi-box"><span>Costo per km</span><strong>${kmAnno && tot ? fmt(tot / kmAnno) : '–'}</strong><small>${kmAnno ? `su ${num(kmAnno)} km` : 'servono i km'}</small></div>
+      </div>
+      ${barre(perCat, 'sp')}
+      <p class="nota">Somma delle spese registrate in: ${CAT_VEICOLO.map((x) => x.toLowerCase()).join(', ')}.${kmAnno ? ` Km ${kmInc ? 'indicati negli incassi' : 'ricavati dal contachilometri'}.` : ' Per il costo per km indica i km negli incassi o nei rifornimenti.'}</p>
+    </section>
+
+    <section class="card">
+      <h2>Rifornimenti e consumi nel ${state.anno}</h2>
+      ${c.n ? `<dl class="numeri">
+        <div><dt>Rifornimenti</dt><dd>${c.n}</dd></div>
+        <div><dt>Spesa</dt><dd>${fmt(c.spesa)}</dd></div>
+        <div><dt>${u === 'L' ? 'Litri' : u}</dt><dd>${c.quantita ? num(c.quantita, 1) : '–'}</dd></div>
+        <div><dt>Prezzo medio</dt><dd>${c.prezzo ? `${num(c.prezzo, 3)} €/${u}` : '–'}</dd></div>
+        <div><dt>Consumo medio</dt><dd>${c.per100 ? `${num(c.per100, 1)} ${u}/100 km` : '–'}</dd></div>
+        <div><dt>Resa</dt><dd>${c.resa ? `${num(c.resa, 1)} km/${u}` : '–'}</dd></div>
+        <div><dt>Carburante per km</dt><dd>${c.costoKm ? fmt(c.costoKm) : '–'}</dd></div>
+        <div><dt>Km tra i rifornimenti</dt><dd>${c.km ? num(c.km) : '–'}</dd></div>
+      </dl>
+      <p class="nota sopra">${c.per100 ? 'Il consumo è una stima: è corretta se fai il pieno a ogni rifornimento.' : `Per il consumo servono almeno due rifornimenti con ${u === 'L' ? 'litri' : u} e km del contachilometri.`}</p>`
+      : `<p class="vuoto">Nessun rifornimento nel ${state.anno}.</p><p class="nota">Registra una spesa nella categoria "${CAT_CARBURANTE}": puoi indicare ${u === 'L' ? 'litri' : u} e km del contachilometri.</p>`}
+      <button class="btn" data-a="nuovoRifornimento">+ Rifornimento</button>
+    </section>
+
+    <section class="card">
+      <h2>Manutenzione a chilometri</h2>
+      ${aKm.length ? `<ul class="lista-scad">${aKm.map((p) => rigaPromemoriaKm(p, true)).join('')}</ul>`
+        : '<p class="vuoto">Nessun promemoria. Aggiungi tagliando, cambio olio, gomme…</p>'}
+      <form id="formPromemoria" class="sotto">
+        <div class="griglia-turno">
+          <label class="campo largo">Intervento
+            <input name="nome" type="text" maxlength="40" list="interventiTipici" placeholder="es. Tagliando" autocomplete="off">
+            <datalist id="interventiTipici">${INTERVENTI_TIPICI.map((t) => `<option value="${t}">`).join('')}</datalist></label>
+          <label class="campo">Ogni quanti km
+            <input name="ogni" type="number" inputmode="numeric" min="1" step="1" placeholder="es. 15000"></label>
+          <label class="campo">Ultimo fatto a km
+            <input name="ultimo" type="number" inputmode="numeric" min="0" step="1" placeholder="${kmAttuali() || 'es. 80000'}"></label>
+        </div>
+        <button class="btn primario" type="submit">Aggiungi promemoria</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2><span>Scadenze del veicolo</span><button class="btn mini primario" data-a="nuovaScad">+ Aggiungi</button></h2>
+      ${aData.length ? `<ul class="lista-scad">${aData.map(rigaScadenza).join('')}</ul>`
+        : '<p class="vuoto">Nessuna scadenza. Aggiungi assicurazione, bollo, revisione, verifica del tassametro…</p>'}
+    </section>
+
+    <section class="card">
+      <h2>Interventi nel ${state.anno}</h2>
+      ${interventi.length ? `<ul class="movimenti">${interventi.map(rigaMov).join('')}</ul>`
+        : '<p class="vuoto">Nessuna spesa di manutenzione o pneumatici.</p>'}
+    </section>`;
+}
+
 function vistaScadenze() {
   const aperte = scadenzeAperte();
   const fatte = state.scad.filter((s) => s.fatta).sort((a, b) => b.data.localeCompare(a.data));
   const daiTurni = promemoriaTurni();
   return `
     ${daiTurni.length ? `<section class="card"><h2>Dai turni</h2><ul class="lista-scad">${daiTurni.map(rigaEvento).join('')}</ul></section>` : ''}
+    ${promemoriaKmVicini().length ? `<section class="card"><h2>Dal veicolo</h2><ul class="lista-scad">${promemoriaKmVicini().map((p) => rigaPromemoriaKm(p)).join('')}</ul></section>` : ''}
     <section class="card">
       <h2><span>Da fare</span><button class="btn mini primario" data-a="nuovaScad">+ Aggiungi</button></h2>
       ${aperte.length ? `<ul class="lista-scad">${aperte.map(rigaScadenza).join('')}</ul>`
@@ -760,14 +918,21 @@ function vistaLogin() {
   </div>`;
 }
 
-const VISTE = { riepilogo: vistaRiepilogo, movimenti: vistaMovimenti, turni: vistaTurni, scadenze: vistaScadenze, report: vistaReport, altro: vistaAltro };
-const TAB = [['riepilogo', 'Riepilogo'], ['movimenti', 'Movimenti'], ['turni', 'Turni'], ['scadenze', 'Scadenze'], ['report', 'Report'], ['altro', 'Altro']];
+// Scheda Movimenti: in alto si sceglie tra l'elenco dei movimenti e il report.
+function vistaMovimentiReport() {
+  const seg = (id, nome) => `<button class="chip${state.sezMov === id ? ' attivo' : ''}" data-a="sezMov" data-v="${id}">${nome}</button>`;
+  return `<div class="chips segmenti sezioni">${seg('elenco', 'Elenco')}${seg('report', 'Report')}</div>
+    ${state.sezMov === 'report' ? vistaReport() : vistaMovimenti()}`;
+}
+
+const VISTE = { riepilogo: vistaRiepilogo, movimenti: vistaMovimentiReport, turni: vistaTurni, veicolo: vistaVeicolo, scadenze: vistaScadenze, altro: vistaAltro };
+const TAB = [['riepilogo', 'Riepilogo'], ['movimenti', 'Movimenti'], ['turni', 'Turni'], ['veicolo', 'Veicolo'], ['scadenze', 'Scadenze'], ['altro', 'Altro']];
 
 function render() {
   const app = $('#app');
   if (!state.pronto) return;
   if (!state.user) { app.innerHTML = vistaLogin(); return; }
-  const conPeriodo = ['riepilogo', 'movimenti', 'report'].includes(state.tab) || (state.tab === 'turni' && turni.profiloCompleto(profiloTurno()));
+  const conPeriodo = ['riepilogo', 'movimenti', 'veicolo'].includes(state.tab) || (state.tab === 'turni' && turni.profiloCompleto(profiloTurno()));
   app.innerHTML = `
     <header class="testata">
       <div class="logo"><span>TAXI</span>Conto</div>
@@ -790,6 +955,14 @@ function impostaTipo(form, tipo, categoria, metodo) {
   // Un movimento vecchio può avere un tipo non più in elenco: lo si conserva.
   form.metodo.innerHTML = opzioni(metodo && !metodi.includes(metodo) ? [...metodi, metodo] : metodi, metodo);
   $('#soloIncasso').hidden = tipo !== 'incasso';
+  campiVeicolo(form);
+}
+// Litri e km del contachilometri: solo per le spese di carburante, manutenzione e gomme.
+function campiVeicolo(form) {
+  const cat = form.categoria.value, spesa = form.tipo.value === 'spesa';
+  $('#soloVeicolo').hidden = !(spesa && (cat === CAT_CARBURANTE || CAT_INTERVENTI.includes(cat)));
+  $('#campoQuantita').hidden = cat !== CAT_CARBURANTE;
+  $('#etichettaQuantita').textContent = { L: 'Litri', kWh: 'kWh', kg: 'Kg' }[unitaCarburante()];
 }
 
 function apriMov(m) {
@@ -804,6 +977,8 @@ function apriMov(m) {
   f.data.value = m?.data || (state.tab === 'riepilogo' && state.vista === 'giorno' ? state.giorno : oggi());
   f.corse.value = m?.corse || '';
   f.km.value = m?.km || '';
+  f.litri.value = m?.litri ? String(m.litri).replace('.', ',') : '';
+  f.kmVeicolo.value = m?.kmVeicolo || '';
   f.note.value = m?.note || '';
   $('#movTitolo').textContent = m ? 'Modifica movimento' : 'Nuovo movimento';
   $('#btnEliminaMov').hidden = !m;
@@ -841,12 +1016,20 @@ const FORM = {
       km: tipo === 'incasso' ? Number(f.km.value) || 0 : 0,
       note: f.note.value.trim(),
     };
+    // Dati del veicolo, solo dove i campi sono visibili.
+    const conKm = tipo === 'spesa' && (dati.categoria === CAT_CARBURANTE || CAT_INTERVENTI.includes(dati.categoria));
+    const litri = conKm && dati.categoria === CAT_CARBURANTE && f.litri.value.trim() ? parseImporto(f.litri.value) : 0;
+    if (Number.isNaN(litri) || litri < 0) { toast('Quantità non valida'); f.litri.focus(); return; }
+    dati.litri = litri;
+    dati.kmVeicolo = conKm ? Math.round(Number(f.kmVeicolo.value)) || 0 : 0;
+    // Un contachilometri più alto di quello salvato aggiorna i km del veicolo.
+    if (dati.kmVeicolo > kmAttuali()) salvaVeicolo({ km: dati.kmVeicolo, kmData: dati.data });
     (f.docId.value ? store.update('movimenti', f.docId.value, dati) : store.add('movimenti', dati)).catch(errore);
     chiudiDialoghi();
     toast(tipo === 'incasso' ? 'Incasso salvato' : 'Spesa salvata');
     // Porta la vista sul giorno e sul mese del movimento, così si vede subito.
     const [a, m] = dati.data.split('-').map(Number);
-    if (a !== state.anno || state.tab !== 'report') {
+    if (a !== state.anno || !inReport()) {
       vaiA(a, m - 1);
       state.giorno = dati.data;
       render();
@@ -871,6 +1054,28 @@ const FORM = {
     toast(v ? 'Obiettivo salvato' : 'Obiettivo rimosso');
   },
 
+  formKm(f) {
+    const km = Math.round(Number(f.km.value));
+    if (!(km > 0)) { toast('Inserisci i km del contachilometri'); f.km.focus(); return; }
+    if (km < kmAttuali() && !confirm(`I km indicati (${num(km)}) sono meno di quelli salvati (${num(kmAttuali())}). Correggere comunque?`)) return;
+    salvaVeicolo({ km, kmData: oggi() });
+    toast('Km aggiornati');
+  },
+  formVeicolo(f) {
+    state.veicoloAperto = false;
+    salvaVeicolo({ modello: f.modello.value.trim(), targa: f.targa.value.trim().toUpperCase().replace(/\s+/g, ''), alimentazione: f.alimentazione.value });
+    toast('Veicolo salvato');
+    render();
+  },
+  formPromemoria(f) {
+    const nome = f.nome.value.trim(), ogni = Math.round(Number(f.ogni.value));
+    const ultimo = f.ultimo.value.trim() ? Math.round(Number(f.ultimo.value)) : kmAttuali();
+    if (!nome) { toast('Scrivi il nome dell\'intervento'); f.nome.focus(); return; }
+    if (!(ogni > 0)) { toast('Indica ogni quanti km va fatto'); f.ogni.focus(); return; }
+    if (!(ultimo >= 0)) { toast('Km non validi'); f.ultimo.focus(); return; }
+    salvaVeicolo({ promemoria: [...(veicolo().promemoria || []), { nome, ogni, ultimo }] });
+    toast('Promemoria aggiunto');
+  },
   formTurno(f) {
     const tipo = f.tipo.value, gruppo = Number(f.gruppo.value) || 0;
     const testo = f.licenza.value.trim();
@@ -937,13 +1142,17 @@ function datiDemo() {
       const categoria = metodo === 'itTaxi' ? CAT_INCASSI[1] : metodo === 'Voucher' ? CAT_INCASSI[3] : CAT_INCASSI[2];
       store.add('movimenti', { tipo: 'incasso', data, importo: caso(12, 45), categoria, metodo, corse: 1, km: caso(5, 20), note: '' });
     }
-    if (g % 3 === 0) store.add('movimenti', { tipo: 'spesa', data, importo: caso(45, 75), categoria: CAT_SPESE[0], metodo: 'POS / carta', corse: 0, km: 0, note: '' });
+    if (g % 3 === 0) {
+      const importo = caso(45, 75);
+      store.add('movimenti', { tipo: 'spesa', data, importo, categoria: CAT_SPESE[0], metodo: 'POS / carta', corse: 0, km: 0, note: '', litri: Math.round((importo / 1.79) * 100) / 100, kmVeicolo: 96000 - g * 140 });
+    }
     if (g % 10 === 0) store.add('movimenti', { tipo: 'spesa', data, importo: caso(10, 18), categoria: 'Lavaggio', metodo: 'Contanti', corse: 0, km: 0, note: '' });
     if (d.getDate() === 5) {
       store.add('movimenti', { tipo: 'spesa', data, importo: 160, categoria: 'Radiotaxi / cooperativa', metodo: 'Bonifico', corse: 0, km: 0, note: 'Quota mensile' });
       store.add('movimenti', { tipo: 'spesa', data, importo: 420, categoria: 'Rata / leasing auto', metodo: 'Bonifico', corse: 0, km: 0, note: '' });
     }
   }
+  store.set('impostazioni', 'main', { veicolo: { modello: 'Toyota Corolla', targa: 'AB123CD', alimentazione: 'Ibrida', km: 96000, kmData: oggi(), promemoria: [{ nome: 'Tagliando', ogni: 15000, ultimo: 81800 }, { nome: 'Gomme', ogni: 40000, ultimo: 70000 }] } });
   store.add('scadenze', { titolo: 'Assicurazione RC', data: aggiungiMesi(oggi(), 1), importo: 1850, ripeti: 'annuale', categoria: 'Assicurazione', note: '', fatta: false });
   store.add('scadenze', { titolo: 'Verifica tassametro', data: aggiungiMesi(oggi(), 4), importo: 0, ripeti: 'annuale', categoria: 'Altro', note: '', fatta: false });
   const d = new Date(); d.setDate(d.getDate() + 12);
@@ -955,6 +1164,28 @@ const salvaMetodi = (metodi) => store.set('impostazioni', 'main', { metodi }).ca
 
 const AZIONI = {
   tab(el) { state.tab = el.dataset.t; render(); window.scrollTo(0, 0); },
+  veicoloModifica() { state.veicoloAperto = !state.veicoloAperto; render(); },
+  nuovoRifornimento() {
+    apriMov();
+    const f = $('#formMov');
+    f.tipo.value = 'spesa';
+    impostaTipo(f, 'spesa', CAT_CARBURANTE);
+  },
+  promemoriaFatto(el) {
+    const lista = [...(veicolo().promemoria || [])], p = lista[Number(el.dataset.i)];
+    if (!p) return;
+    if (!kmAttuali()) { toast('Prima indica i km attuali del contachilometri'); return; }
+    if (!confirm(`Segnare "${p.nome}" come fatto a ${num(kmAttuali())} km? Il prossimo sarà a ${num(kmAttuali() + p.ogni)} km.`)) return;
+    lista[Number(el.dataset.i)] = { ...p, ultimo: kmAttuali() };
+    salvaVeicolo({ promemoria: lista });
+  },
+  promemoriaTogli(el) {
+    const lista = [...(veicolo().promemoria || [])], p = lista[Number(el.dataset.i)];
+    if (!p || !confirm(`Eliminare il promemoria "${p.nome}"?`)) return;
+    lista.splice(Number(el.dataset.i), 1);
+    salvaVeicolo({ promemoria: lista });
+  },
+  sezMov(el) { state.sezMov = el.dataset.v; render(); window.scrollTo(0, 0); },
   periodo(el) {
     const d = Number(el.dataset.d);
     if (state.tab === 'turni') {
@@ -1133,6 +1364,7 @@ document.addEventListener('submit', (e) => {
 });
 document.addEventListener('change', (e) => {
   if (e.target.name === 'tipo' && e.target.form?.id === 'formMov') impostaTipo(e.target.form, e.target.value);
+  if (e.target.name === 'categoria' && e.target.form?.id === 'formMov') campiVeicolo(e.target.form);
   // Cambiando la cadenza di un costo fisso compare o sparisce la data di inizio.
   if (e.target.dataset.b === 'ogni') { aggiornaBozza(e.target); render(); }
 });

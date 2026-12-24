@@ -8,7 +8,8 @@ Sito statico (HTML, CSS, JavaScript senza build) pubblicabile su **GitHub Pages*
 - **Riepilogo del mese**: utile, incassi, spese, andamento giornaliero, giorni lavorati, incasso medio per giorno, per corsa e per km, spese per categoria, incassi per tipo di pagamento e provenienza, obiettivo mensile.
 - **Movimenti**: inserimento rapido di incassi e spese (tasto `+`), modifica, eliminazione, filtro per tipo.
 - **Scadenze**: assicurazione, bollo, revisione, tassametro, rate, INPS… con ripetizione automatica e registrazione della spesa quando la segni come fatta.
-- **Report**: per giorno, mese, trimestre o anno, con totali, commissioni ed esportazione in PDF (prima pagina di riepilogo, poi l'elenco dei movimenti), Excel e CSV.
+- **Veicolo**: dati dell'auto e contachilometri, costi del veicolo e costo per km, rifornimenti e consumi (litri e km annotati nelle spese di carburante), promemoria di manutenzione a chilometri e scadenze dell'auto.
+- **Report** (dentro la scheda Movimenti, accanto all'elenco): per giorno, mese, trimestre o anno, con totali, commissioni ed esportazione in PDF (prima pagina di riepilogo, poi l'elenco dei movimenti), Excel e CSV.
 - **Turni** (taxi di Roma Capitale): impostando tipo di turno, gruppo e licenza in Altro → Il mio turno, l'app mostra il turno del giorno, il calendario settimanale, riposi e cambi turno (anche tra le scadenze in arrivo) e un riassunto delle regole.
 - **Tipi di pagamento**: ogni account gestisce i propri in Altro → Tipi di pagamento (aggiungi, togli, riordina), con la percentuale di commissione e uno o più costi fissi (a corsa, oppure al mese, al trimestre o all'anno a partire da una data), contati tra le spese.
 - **Altro**: obiettivo mensile, backup completo in JSON, uscita dall'account.
