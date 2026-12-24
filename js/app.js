@@ -103,6 +103,8 @@ const state = {
   vista: 'giorno', giorno: oggi(),
   // Report: periodo mostrato ed esportato.
   vistaReport: 'anno',
+  // Report: tipo di pagamento di cui è aperto il dettaglio delle commissioni.
+  dettaglioComm: '',
   mov: [], scad: [], imp: {}, filtro: 'tutti', filtroMetodo: '', msgLogin: '',
 };
 let unsubMov = null;
@@ -411,6 +413,27 @@ function vistaReport() {
     return { nome, i, inc, sp, vuoto: !mm.length };
   });
   const attivi = righe.filter((x) => !x.vuoto).length;
+
+  // Commissioni in dettaglio: un tipo di pagamento alla volta, incasso per incasso.
+  const conComm = r.metodi.filter((m) => m.comm > 0);
+  const aperto = conComm.some((m) => m.nome === state.dettaglioComm) ? state.dettaglioComm : '';
+  const dettaglio = conComm.length ? `<section class="card">
+      <h2>Commissioni in dettaglio</h2>
+      <p class="nota">Tocca un tipo di pagamento per vedere la commissione di ogni incasso.</p>
+      <ul class="movimenti">${conComm.map((m) => `<li>
+        <button data-a="dettaglioComm" data-v="${esc(m.nome)}" aria-expanded="${aperto === m.nome}">
+          <span class="mov-testo"><b>${esc(m.nome)}</b><small>${num(m.tasso, 2)}% su ${m.n} ${m.n === 1 ? 'incasso' : 'incassi'} · ${fmt(m.importo)}</small></span>
+          <span class="mov-importo rosso">−${fmt(m.comm)}</span>
+          <span class="freccia">${aperto === m.nome ? '▾' : '▸'}</span>
+        </button>
+        ${aperto === m.nome ? `<div class="tabella-wrap dettaglio"><table>
+          <thead><tr><th>Data</th><th>Incasso</th><th>Commissione</th></tr></thead>
+          <tbody>${r.righe.filter((x) => x.tipo === 'incasso' && x.metodo === m.nome).map((x) => `<tr data-a="modMov" data-id="${x.id}">
+            <td>${x.data.split('-').reverse().join('/')}</td><td>${fmt(x.importo)}</td><td>${fmt(x.comm)}</td></tr>`).join('')}</tbody>
+          <tfoot><tr><td>Totale</td><td>${fmt(m.importo)}</td><td>${fmt(m.comm)}</td></tr></tfoot>
+        </table></div>` : ''}
+      </li>`).join('')}</ul>
+    </section>` : '';
   const sotto = attivi ? `Media ${fmt(r.saldo / attivi)} al mese su ${attivi} ${attivi === 1 ? 'mese' : 'mesi'}`
     : r.tInc ? `Margine ${num((r.saldo / r.tInc) * 100)}% sugli incassi` : r.righe.length ? '' : 'Nessun dato';
 
@@ -446,6 +469,7 @@ function vistaReport() {
       </table></div>` : '<p class="vuoto">Nessun dato nel periodo.</p>'}
       ${Object.values(tassi).some((t) => t > 0) ? '' : '<p class="nota">Per calcolare le commissioni imposta le percentuali in <b>Altro → Tipi di pagamento</b>.</p>'}
     </section>
+    ${dettaglio}
     <section class="card"><h2>Spese per categoria</h2>${barre(r.spese.map((c) => [c.nome, c.importo]), 'sp')}</section>
     <section class="card"><h2>Incassi per provenienza</h2>${barre(r.provenienza.map((c) => [c.nome, c.importo]), 'inc')}</section>
     <section class="card">
@@ -754,6 +778,7 @@ const AZIONI = {
     salvaMetodi(lista.filter((m) => m !== nome));
   },
   vista(el) { state.vista = el.dataset.v; allineaGiorno(); render(); },
+  dettaglioComm(el) { state.dettaglioComm = state.dettaglioComm === el.dataset.v ? '' : el.dataset.v; render(); },
   vistaReport(el) { state.vistaReport = el.dataset.v; allineaGiorno(); render(); },
   filtro(el) { state.filtro = el.dataset.v; render(); },
   filtroMetodo(el) { state.filtroMetodo = el.dataset.v; render(); },

@@ -137,6 +137,8 @@ i.giallo { background: var(--giallo); }
 .mov-testo small { font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mov-importo { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
 .kpi-box small { display: block; margin-top: 2px; font-size: .75rem; color: var(--tenue); }
+.freccia { width: 1em; color: var(--tenue); text-align: center; }
+.tabella-wrap.dettaglio { margin: 0 8px 10px; }
 .mov-importo small { display: block; font-size: .75rem; font-weight: 400; color: var(--tenue); }
 
 /* Scadenze */
