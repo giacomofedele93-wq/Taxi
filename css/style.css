@@ -135,7 +135,8 @@ i.giallo { background: var(--giallo); }
 .mov-testo { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .mov-testo b { font-weight: 600; font-size: .95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mov-testo small { font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mov-importo { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mov-importo { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+.mov-importo small { display: block; font-size: .75rem; font-weight: 400; color: var(--tenue); }
 
 /* Scadenze */
 .lista-scad { list-style: none; margin: 0; padding: 0; }

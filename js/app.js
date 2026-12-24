@@ -324,11 +324,13 @@ function vistaRiepilogo() {
 }
 
 const ordineMov = (a, b) => b.data.localeCompare(a.data) || (b.creato?.seconds ?? b.creato ?? 0) - (a.creato?.seconds ?? a.creato ?? 0);
+// Commissione di un incasso, con la percentuale impostata per il suo tipo di pagamento (0 se non c'è).
+const commissione = (m) => (m.tipo === 'incasso' ? Math.round(m.importo * (state.imp.commissioni?.[m.metodo] || 0)) / 100 : 0);
 const rigaMov = (m) => `
           <li><button data-a="modMov" data-id="${m.id}">
             <span class="pallino ${m.tipo}"></span>
             <span class="mov-testo"><b>${esc(m.categoria)}</b><small>${esc(m.metodo || '')}${m.corse ? ` · ${m.corse} corse` : ''}${m.km ? ` · ${num(m.km, 1)} km` : ''}${m.note ? ' · ' + esc(m.note) : ''}</small></span>
-            <span class="mov-importo ${m.tipo === 'incasso' ? 'verde' : 'rosso'}">${m.tipo === 'incasso' ? '+' : '−'}${fmt(m.importo)}</span>
+            <span class="mov-importo ${m.tipo === 'incasso' ? 'verde' : 'rosso'}">${m.tipo === 'incasso' ? '+' : '−'}${fmt(m.importo)}${commissione(m) ? `<small>comm. −${fmt(commissione(m))}</small>` : ''}</span>
           </button></li>`;
 
 function vistaMovimenti() {
