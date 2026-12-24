@@ -943,11 +943,30 @@ function render() {
 }
 
 /* ---------- Finestre di inserimento ---------- */
+// Ultimo pagamento e ultima categoria usati per ogni tipo di movimento, ricordati su questo dispositivo:
+// un nuovo movimento parte da lì, così nella maggior parte dei casi basta scrivere l'importo.
+const CHIAVE_ULTIMI = 'taxiconto:ultimi';
+function ultimi(tipo) {
+  try { return JSON.parse(localStorage.getItem(CHIAVE_ULTIMI))?.[tipo] || {}; } catch { return {}; }
+}
+function ricordaUltimi(tipo, scelte) {
+  try {
+    const tutti = JSON.parse(localStorage.getItem(CHIAVE_ULTIMI)) || {};
+    localStorage.setItem(CHIAVE_ULTIMI, JSON.stringify({ ...tutti, [tipo]: scelte }));
+  } catch { /* memoria del browser non disponibile */ }
+}
+
 function impostaTipo(form, tipo, categoria, metodo) {
-  form.categoria.innerHTML = opzioni(tipo === 'incasso' ? CAT_INCASSI : CAT_SPESE, categoria);
+  const categorie = tipo === 'incasso' ? CAT_INCASSI : CAT_SPESE;
   const metodi = tipo === 'incasso' ? metodiIncasso() : METODI_SPESE;
-  // Un movimento vecchio può avere un tipo non più in elenco: lo si conserva.
-  form.metodo.innerHTML = opzioni(metodo && !metodi.includes(metodo) ? [...metodi, metodo] : metodi, metodo);
+  // Senza una scelta già fatta si parte dall'ultima usata, se è ancora in elenco.
+  const u = ultimi(tipo);
+  categoria ||= categorie.includes(u.categoria) ? u.categoria : categorie[0];
+  metodo ||= metodi.includes(u.metodo) ? u.metodo : metodi[0];
+  form.categoria.innerHTML = opzioni(categorie, categoria);
+  // Il pagamento si sceglie con un tocco. Un movimento vecchio può avere un tipo non più in elenco: lo si conserva.
+  $('#sceltaMetodo').innerHTML = (metodi.includes(metodo) ? metodi : [...metodi, metodo])
+    .map((v) => `<label><input type="radio" name="metodo" value="${esc(v)}"${v === metodo ? ' checked' : ''}><span>${esc(v)}</span></label>`).join('');
   $('#soloIncasso').hidden = tipo !== 'incasso';
   campiVeicolo(form);
 }
@@ -976,6 +995,7 @@ function apriMov(m) {
   f.note.value = m?.note || '';
   $('#movTitolo').textContent = m ? 'Modifica movimento' : 'Nuovo movimento';
   $('#btnEliminaMov').hidden = !m;
+  $('#btnSalvaAncora').hidden = !!m;
   $('#dlgMov').showModal();
   if (!m) f.importo.focus();
 }
@@ -999,7 +1019,8 @@ const chiudiDialoghi = () => document.querySelectorAll('dialog[open]').forEach((
 
 /* ---------- Salvataggi ---------- */
 const FORM = {
-  formMov(f) {
+  // ancora: true con "Salva e nuovo", che lascia la finestra aperta per il movimento successivo.
+  formMov(f, ancora = false) {
     const importo = parseImporto(f.importo.value);
     if (!(importo > 0)) { toast('Inserisci un importo valido'); f.importo.focus(); return; }
     if (!f.data.value) { toast('Inserisci la data'); return; }
@@ -1019,7 +1040,12 @@ const FORM = {
     // Un contachilometri più alto di quello salvato aggiorna i km del veicolo.
     if (dati.kmVeicolo > kmAttuali()) salvaVeicolo({ km: dati.kmVeicolo, kmData: dati.data });
     (f.docId.value ? store.update('movimenti', f.docId.value, dati) : store.add('movimenti', dati)).catch(errore);
-    chiudiDialoghi();
+    if (!f.docId.value) ricordaUltimi(tipo, { categoria: dati.categoria, metodo: dati.metodo });
+    if (ancora) {
+      // Restano tipo, data, pagamento e categoria: per il prossimo basta l'importo.
+      ['importo', 'corse', 'km', 'litri', 'kmVeicolo', 'note'].forEach((n) => { f[n].value = ''; });
+      f.importo.focus();
+    } else chiudiDialoghi();
     toast(tipo === 'incasso' ? 'Incasso salvato' : 'Spesa salvata');
     // Porta la vista sul giorno e sul mese del movimento, così si vede subito.
     const [a, m] = dati.data.split('-').map(Number);
@@ -1159,6 +1185,7 @@ const salvaMetodi = (metodi) => store.set('impostazioni', 'main', { metodi }).ca
 const AZIONI = {
   tab(el) { state.tab = el.dataset.t; render(); window.scrollTo(0, 0); },
   veicoloModifica() { state.veicoloAperto = !state.veicoloAperto; render(); },
+  salvaAncora() { FORM.formMov($('#formMov'), true); },
   nuovoRifornimento() {
     apriMov();
     const f = $('#formMov');

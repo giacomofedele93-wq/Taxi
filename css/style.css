@@ -298,3 +298,30 @@ form.sotto { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--bo
 .nota.sopra, .barre + .nota { margin-top: 14px; }
 .card > .btn { margin-top: 12px; }
 .lista-scad span.scad-corpo { cursor: default; }
+
+/* Movimento: il pagamento si sceglie con un tocco, senza aprire un elenco. */
+.gruppo { display: grid; gap: 5px; min-width: 0; }
+.gruppo > span { font-size: .85rem; font-weight: 600; }
+.scelte { display: flex; flex-wrap: wrap; gap: 6px; }
+.scelte label { position: relative; }
+.scelte input { position: absolute; opacity: 0; pointer-events: none; }
+.scelte span { display: flex; align-items: center; min-height: 44px; padding: 0 14px; border: 1px solid var(--bordo); border-radius: 99px; background: var(--sfondo); font-size: .95rem; cursor: pointer; }
+.scelte input:checked + span { background: var(--inchiostro); border-color: var(--inchiostro); color: #fff; font-weight: 600; }
+@media (prefers-color-scheme: dark) { .scelte input:checked + span { background: var(--giallo); border-color: var(--giallo); color: #16181d; } }
+.scelte input:focus-visible + span { outline: 2px solid var(--giallo); outline-offset: 1px; }
+/* I tasti per salvare restano in vista anche quando la finestra è più alta dello schermo. */
+dialog form { grid-template-columns: minmax(0, 1fr); }
+dialog .azioni { position: sticky; bottom: 0; margin: 0 -20px -20px; padding: 12px 20px 16px; background: var(--carta); border-top: 1px solid var(--bordo); }
+.riga.larga-stretta { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+.riga.larga-stretta input[type="date"] { padding-left: 8px; padding-right: 8px; }
+/* Tre tasti su una riga: sugli schermi stretti si riducono i margini interni, non le scritte. */
+.azioni .btn { white-space: nowrap; padding-left: 12px; padding-right: 12px; }
+@media (max-width: 400px) { .azioni .btn { padding-left: 9px; padding-right: 9px; } }
+@media (max-width: 370px) { .azioni { gap: 6px; } .azioni .btn { padding-left: 8px; padding-right: 8px; } }
+@media (max-width: 340px) { .azioni .btn { padding-left: 5px; padding-right: 5px; font-size: .88rem; } }
+
+/* Bersagli di tocco di almeno 44 px. I pulsanti piccoli restano uguali alla vista: cresce solo l'area sensibile. */
+.chip { min-height: 44px; }
+.periodo button, .btn.mini { position: relative; }
+.periodo button::after { content: ""; position: absolute; inset: -4px; }
+.btn.mini::after { content: ""; position: absolute; inset: -6px 0; }

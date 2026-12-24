@@ -28,17 +28,18 @@
       <label class="campo grande">Importo (€)
         <input name="importo" type="text" inputmode="decimal" placeholder="0,00" autocomplete="off" required>
       </label>
-      <div class="riga">
+      <div class="gruppo">
+        <span id="etichettaMetodo">Pagamento</span>
+        <div class="scelte" id="sceltaMetodo" role="radiogroup" aria-labelledby="etichettaMetodo"></div>
+      </div>
+      <div class="riga larga-stretta">
+        <label class="campo">Categoria
+          <select name="categoria"></select>
+        </label>
         <label class="campo">Data
           <input name="data" type="date" required>
         </label>
-        <label class="campo">Pagamento
-          <select name="metodo"></select>
-        </label>
       </div>
-      <label class="campo">Categoria
-        <select name="categoria"></select>
-      </label>
       <div class="riga" id="soloIncasso">
         <label class="campo"><span>N° corse <small>(facoltativo)</small></span>
           <input name="corse" type="number" inputmode="numeric" min="0" step="1">
@@ -62,6 +63,7 @@
         <button type="button" class="btn pericolo" data-a="eliminaMov" id="btnEliminaMov" hidden>Elimina</button>
         <span class="spazio"></span>
         <button type="button" class="btn" data-a="chiudi">Annulla</button>
+        <button type="button" class="btn" data-a="salvaAncora" id="btnSalvaAncora">Salva e nuovo</button>
         <button type="submit" class="btn primario">Salva</button>
       </div>
     </form>
