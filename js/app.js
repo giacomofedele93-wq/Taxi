@@ -121,7 +121,7 @@ const state = {
   // Altro: tipo di pagamento aperto in modifica, con i valori non ancora salvati.
   bozzaMetodo: null,
   // Turni: sabato della settimana mostrata (vuoto = quella di oggi) e regola aperta.
-  settimanaTurni: '', regolaAperta: -1,
+  settimanaTurni: '', regolaAperta: -1, condividi: '',
   mov: [], scad: [], imp: {}, cambi: [], cambiErr: false, filtro: 'tutti', filtroMetodo: '', msgLogin: '',
 };
 let unsubMov = null;
@@ -366,7 +366,14 @@ function cardCambi(p, sabMostrato) {
       }).join('')}</ul>` : '<p class="vuoto">Nessuna proposta dai colleghi.</p>'}
       ${mie.length ? `<h3>Le mie proposte in attesa</h3><ul class="lista-scad">${mie.map((c) => riga(`Cedo ${tn(c.daTurno)}`,
           `${etichettaSett(c.sabato)} · cerco ${c.cerca ? tn(c.cerca) : 'un turno qualsiasi'}${c.nota ? ` · ${esc(c.nota)}` : ''}`,
-          `<button class="btn mini pericolo" data-a="cambioTogli" data-id="${c.id}" aria-label="Ritira la proposta">✕</button>`)).join('')}</ul>` : ''}
+          `<button class="btn mini" data-a="cambioCondividi" data-id="${c.id}" aria-expanded="${state.condividi === c.id}">Condividi</button>
+          <button class="btn mini pericolo" data-a="cambioTogli" data-id="${c.id}" aria-label="Ritira la proposta">✕</button>`)
+          + (state.condividi === c.id ? `<li class="condividi">
+            <a class="btn mini" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(testoCambio(c) + '\n' + indirizzoApp())}">WhatsApp</a>
+            <a class="btn mini" target="_blank" rel="noopener" href="https://t.me/share/url?url=${encodeURIComponent(indirizzoApp())}&text=${encodeURIComponent(testoCambio(c))}">Telegram</a>
+            <button class="btn mini" data-a="cambioCopia" data-id="${c.id}">Copia testo</button>
+            ${navigator.share ? `<button class="btn mini" data-a="cambioAltro" data-id="${c.id}">Altro…</button>` : ''}
+          </li>` : '')).join('')}</ul>` : ''}
       ${!pronto ? '<p class="nota sopra">Per proporre o accettare un cambio inserisci il numero di licenza in <b>Altro → Il mio turno</b>.</p>'
         : settimane.length ? `<form id="formCambio" class="sotto">
         <div class="griglia-turno">
@@ -384,6 +391,18 @@ function cardCambi(p, sabMostrato) {
       </form>
       <p class="nota sopra">La proposta è visibile agli altri utenti dell'app con il tuo nome e il numero di licenza. Quando un collega la accetta, lo scambio compare nel calendario di tutti e due. Fustelle e comunicazione ad ADR restano a carico vostro.</p>` : ''}
     </section>`;
+}
+// Messaggio da mandare ai colleghi (WhatsApp, Telegram…) per far conoscere una propria proposta.
+const indirizzoApp = () => location.origin + location.pathname.replace(/[^/]*$/, '');
+function testoCambio(c) {
+  const al = parseYmd(turni.piuGiorni(c.sabato, 6)).toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  return [
+    `🚕 Cambio turno: cedo il T${c.daTurno} ${turni.NOME_TURNO[c.daTurno]} nella settimana da ${giornoBreve(c.sabato)} a ${al}.`,
+    c.cerca ? `Cerco il T${c.cerca} ${turni.NOME_TURNO[c.cerca]}.` : 'In cambio va bene qualsiasi turno.',
+    c.nota || '',
+    `${c.daNome || ''}${c.daLicenza ? `, licenza ${c.daMu ? 'MU ' : ''}${c.daLicenza}` : ''}`,
+    'Se usi TaxiConto puoi accettare dalla scheda Turni:',
+  ].filter(Boolean).join('\n');
 }
 // Avviso nella schermata principale: proposte dei colleghi che potresti accettare.
 function avvisoCambi() {
@@ -1374,6 +1393,15 @@ const AZIONI = {
       stato: 'accettata', con: io, conNome: nome, conLicenza: p.licenza, conMu: !!p.mu, conTurno: mio.tabella,
     }).catch(erroreCambi);
     toast('Cambio accettato');
+  },
+  cambioCondividi(el) { state.condividi = state.condividi === el.dataset.id ? '' : el.dataset.id; render(); },
+  cambioCopia(el) {
+    const c = state.cambi.find((x) => x.id === el.dataset.id);
+    if (c) navigator.clipboard?.writeText(`${testoCambio(c)}\n${indirizzoApp()}`).then(() => toast('Testo copiato'), () => toast('Copia non riuscita'));
+  },
+  cambioAltro(el) {
+    const c = state.cambi.find((x) => x.id === el.dataset.id);
+    if (c) navigator.share({ text: testoCambio(c), url: indirizzoApp() }).catch(() => {});
   },
   cambioAnnulla(el) {
     const c = state.cambi.find((x) => x.id === el.dataset.id);

@@ -329,3 +329,8 @@ dialog .azioni { position: sticky; bottom: 0; margin: 0 -20px -20px; padding: 12
 /* Titoletti dentro un riquadro (cambi turno con i colleghi) */
 .card h3 { margin: 16px 0 4px; font-size: .78rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--tenue); }
 .card h2 + h3 { margin-top: 4px; }
+
+/* Tasti per condividere una proposta di cambio turno */
+.lista-scad li.condividi { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 0 12px; border-top: 0; }
+.lista-scad li.condividi a.btn { text-decoration: none; color: inherit; }
+.condividi + .scad { border-top: 1px solid var(--bordo); }
