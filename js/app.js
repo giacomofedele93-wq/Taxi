@@ -392,6 +392,30 @@ function cardCambi(p, sabMostrato) {
       <p class="nota sopra">La proposta è visibile agli altri utenti dell'app con il tuo nome e il numero di licenza. Quando un collega la accetta, lo scambio compare nel calendario di tutti e due. Fustelle e comunicazione ad ADR restano a carico vostro.</p>` : ''}
     </section>`;
 }
+// Calendario dei turni a mesi, da scorrere in verticale: un tocco su un giorno apre la sua settimana.
+function calendarioTurni() {
+  const p = profiloTurno(), sel = settimanaTurni(), adesso = oggi();
+  const mesi = [];
+  const fine = parseYmd(turni.FINE);
+  for (let d = new Date(parseYmd(turni.INIZIO).getFullYear(), parseYmd(turni.INIZIO).getMonth(), 1); d <= fine; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) {
+    const anno = d.getFullYear(), mese = d.getMonth(), giorni = new Date(anno, mese + 1, 0).getDate();
+    let celle = '<i></i>'.repeat((d.getDay() + 6) % 7); // la settimana parte dal lunedì
+    for (let n = 1; n <= giorni; n++) {
+      const g = `${anno}-${pad(mese + 1)}-${pad(n)}`, t = turni.turnoDel(g, p);
+      if (!t) { celle += `<span class="cal-g fuori">${n}</span>`; continue; }
+      const classi = ['cal-g', `t${t.turno}`, g === adesso ? 'oggi' : '', turni.sabatoDi(g) === sel ? 'scelta' : '', t.riposo ? 'riposo' : '', t.scambio || t.dopoNotte ? 'scambio' : ''].filter(Boolean).join(' ');
+      celle += `<button class="${classi}" data-a="calGiorno" data-g="${g}" aria-label="${giornoBreve(g)}: ${t.riposo ? 'riposo' : `T${t.turno} ${t.nome}`}">${n}<small>${t.riposo ? 'R' : `T${t.turno}`}</small></button>`;
+    }
+    mesi.push(`<section id="cal-${anno}-${pad(mese + 1)}"><h3>${d.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' })}</h3><div class="cal-griglia">${celle}</div></section>`);
+  }
+  return `<div class="cal-testa">
+      <h2><span>Calendario dei turni</span><button class="btn mini" data-a="chiudi">Chiudi</button></h2>
+      <div class="cal-griglia cal-nomi">${['L', 'M', 'M', 'G', 'V', 'S', 'D'].map((x) => `<span>${x}</span>`).join('')}</div>
+    </div>
+    <div class="cal-mesi">${mesi.join('')}</div>
+    <p class="cal-legenda"><span class="cal-p t1"></span>Mattina <span class="cal-p t3"></span>Intermedio <span class="cal-p t4"></span>Pomeriggio <span class="cal-p t6"></span>Seminotte <span class="cal-p t7"></span>Notte <span class="cal-p riposo"></span>Riposo · il puntino segna uno scambio</p>`;
+}
+
 // Messaggio da mandare ai colleghi (WhatsApp, Telegram…) per far conoscere una propria proposta.
 const indirizzoApp = () => location.origin + location.pathname.replace(/[^/]*$/, '');
 function testoCambio(c) {
@@ -1087,7 +1111,7 @@ function render() {
       <div class="logo"><span>TAXI</span>Conto</div>
       ${conPeriodo ? `<div class="periodo">
         <button data-a="periodo" data-d="-1" aria-label="Periodo precedente">‹</button>
-        <b>${etichettaPeriodo()}</b>
+        ${state.tab === 'turni' ? `<button class="periodo-nome" data-a="calendario" aria-label="Apri il calendario dei turni"><b>${etichettaPeriodo()}</b> ▾</button>` : `<b>${etichettaPeriodo()}</b>`}
         <button data-a="periodo" data-d="1" aria-label="Periodo successivo">›</button>
       </div>` : ''}
     </header>
@@ -1519,6 +1543,15 @@ const AZIONI = {
   },
   vista(el) { state.vista = el.dataset.v; allineaGiorno(); render(); },
   regola(el) { const i = Number(el.dataset.i); state.regolaAperta = state.regolaAperta === i ? -1 : i; render(); },
+  calendario() {
+    const dlg = $('#dlgCal');
+    dlg.innerHTML = `<div class="cal">${calendarioTurni()}</div>`;
+    dlg.showModal();
+    // Si apre sul mese della settimana mostrata; gli altri mesi si raggiungono scorrendo.
+    const mese = $(`#cal-${settimanaTurni().slice(0, 7)}`), lista = $('.cal-mesi');
+    if (mese) lista.scrollTop = mese.offsetTop - lista.offsetTop;
+  },
+  calGiorno(el) { state.settimanaTurni = turni.sabatoDi(el.dataset.g); chiudiDialoghi(); render(); window.scrollTo(0, 0); },
   settimanaOggi() { state.settimanaTurni = ''; render(); },
   dettaglioComm(el) { state.dettaglioComm = state.dettaglioComm === el.dataset.v ? '' : el.dataset.v; render(); },
   vistaReport(el) { state.vistaReport = el.dataset.v; allineaGiorno(); render(); },
