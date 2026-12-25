@@ -16,5 +16,29 @@ service cloud.firestore {
     match /users/{uid}/{document=**} {
       allow read, write: if autorizzato() && request.auth.uid == uid;
     }
+    // Proposte di cambio turno, in comune tra gli account autorizzati.
+    // Le leggono tutti; ognuno crea e ritira le proprie; un collega può accettare una proposta
+    // ancora aperta; un cambio accettato può essere annullato da una delle due persone.
+    match /cambi/{id} {
+      allow read: if autorizzato();
+      allow create: if autorizzato()
+        && request.resource.data.da == request.auth.uid
+        && request.resource.data.stato == 'aperta';
+      allow update: if autorizzato() && (
+        (resource.data.stato == 'aperta'
+          && resource.data.da != request.auth.uid
+          && request.resource.data.stato == 'accettata'
+          && request.resource.data.con == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['stato', 'con', 'conNome', 'conLicenza', 'conMu', 'conTurno']))
+        || (resource.data.stato == 'accettata'
+          && request.auth.uid in [resource.data.da, resource.data.con]
+          && request.resource.data.stato == 'annullata'
+          && request.resource.data.annullataDa == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['stato', 'annullataDa']))
+      );
+      allow delete: if autorizzato() && resource.data.da == request.auth.uid;
+    }
   }
 }

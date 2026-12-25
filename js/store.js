@@ -120,3 +120,36 @@ export async function getAll(coll) {
   const snap = await fb.F.getDocs(col(coll));
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 }
+
+/* ---------- Dati in comune tra gli account ---------- */
+// Collezioni fuori da users/{uid}, visibili a tutti gli account autorizzati (es. le proposte di cambio turno).
+// In modalità demo stanno in localStorage come le altre.
+const colCom = (coll) => fb.F.collection(fb.db, coll);
+const refCom = (coll, id) => fb.F.doc(fb.db, coll, id);
+
+export const comune = {
+  // da = { campo, valore }: solo i documenti con campo >= valore.
+  subscribe(coll, da, cb, onError) {
+    if (!fb) {
+      const emit = () => cb(lsRead(coll).filter((x) => !da || x[da.campo] >= da.valore));
+      (listeners[coll] ||= new Set()).add(emit);
+      emit();
+      return () => listeners[coll].delete(emit);
+    }
+    const { F } = fb;
+    const q = da ? F.query(colCom(coll), F.where(da.campo, '>=', da.valore)) : colCom(coll);
+    return F.onSnapshot(q, (snap) => cb(snap.docs.map((d) => ({ id: d.id, ...d.data() }))), onError);
+  },
+  add(coll, data) {
+    if (!fb) { lsWrite(coll, [...lsRead(coll), { id: newId(), ...data, creato: Date.now() }]); return Promise.resolve(); }
+    return fb.F.addDoc(colCom(coll), { ...data, creato: fb.F.serverTimestamp() });
+  },
+  update(coll, id, data) {
+    if (!fb) { lsWrite(coll, lsRead(coll).map((x) => (x.id === id ? { ...x, ...data } : x))); return Promise.resolve(); }
+    return fb.F.updateDoc(refCom(coll, id), data);
+  },
+  remove(coll, id) {
+    if (!fb) { lsWrite(coll, lsRead(coll).filter((x) => x.id !== id)); return Promise.resolve(); }
+    return fb.F.deleteDoc(refCom(coll, id));
+  },
+};

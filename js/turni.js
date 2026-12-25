@@ -21,6 +21,9 @@ const NOTE = {
   '2027-12-31': 'Dalle 18:00 alle 06:00 del 1° gennaio tutte le vetture possono fare servizio, anche se non in servizio o fuori turno, esclusi gli aeroporti.',
 };
 
+// Periodi di riduzione organico (agosto, dicembre-gennaio) in cui i cambi turno hanno limiti.
+const PERIODI_RIDUZIONE = [['2027-07-31', '2027-09-03'], ['2027-12-24', '2028-01-12']];
+
 const pad = (n) => String(n).padStart(2, '0');
 const daYmd = (s) => { const [a, m, g] = s.split('-').map(Number); return new Date(a, m - 1, g); };
 const aYmd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -35,29 +38,108 @@ export function profiloCompleto(p) {
   return true;
 }
 
-// Turno di un giorno per il profilo { tipo, gruppo, licenza, mu }.
-// Restituisce null fuori dal periodo del prospetto o con profilo incompleto, altrimenti
-// { data, turno, nome, orario, riposo, riduzione, nota }:
-//   riposo: true se la licenza quel giorno non è in servizio;
-//   riduzione: true se quel giorno c'è una riduzione organico ma manca la licenza per sapere se tocca a te.
-export function turnoDel(data, p) {
-  if (!profiloCompleto(p) || data < INIZIO || data > FINE) return null;
-  const riga = GIORNI[distanza(INIZIO, data)];
+// Sabato della settimana (sabato-venerdì) che contiene il giorno.
+export function sabatoDi(data) {
+  return piuGiorni(data, -((daYmd(data).getDay() + 1) % 7));
+}
+
+const rigaDel = (data) => GIORNI[distanza(INIZIO, data)];
+// Turno previsto dal prospetto per il profilo, senza scambi.
+function turnoTabella(riga, p) {
   const pari = p.licenza ? p.licenza % 2 === 0 : false;
-  const turno = {
+  return {
     ordinario: () => Number(riga[p.gruppo - 1]),
     mattina: () => (pari ? Number(riga[21]) : 3 - Number(riga[21])),
     pomeriggio: () => (pari ? Number(riga[22]) : 9 - Number(riga[22])),
     intermedio: () => 3, seminotte: () => 6, notte: () => 7,
   }[p.tipo]();
+}
+// La licenza è tra quelle non in servizio dell'elenco r?
+const inRiduzione = (r, licenza, mu) => !!r && licenza > 0
+  && (mu ? licenza >= r.muDa && licenza <= r.muA : licenza >= r.da && (r.a === 0 || licenza <= r.a));
+
+// Turno di un gruppo ordinario in un giorno (per sapere che turno fa il collega con cui si scambia), 0 fuori periodo.
+export function turnoGruppo(data, gruppo) {
+  return data >= INIZIO && data <= FINE && gruppo >= 1 && gruppo <= 20 ? Number(rigaDel(data)[gruppo - 1]) : 0;
+}
+
+// Turno di un giorno per il profilo { tipo, gruppo, licenza, mu, scambi }.
+// scambi: cambi turno settimanali con un collega, [{ sabato, turno, licenza, nota }], uno per settimana (sabato-venerdì).
+// Restituisce null fuori dal periodo del prospetto o con profilo incompleto, altrimenti
+// { data, turno, nome, orario, riposo, riduzione, nota, tabella, scambio, dopoNotte }:
+//   riposo: true se la licenza quel giorno non è in servizio;
+//   riduzione: true se quel giorno c'è una riduzione organico ma manca la licenza per sapere se tocca a te;
+//   tabella: il turno del prospetto; scambio: lo scambio della settimana, se c'è;
+//   dopoNotte: true se si fa il T5 perché la settimana prima si è fatta notte o seminotte in sostituzione.
+export function turnoDel(data, p) {
+  if (!profiloCompleto(p) || data < INIZIO || data > FINE) return null;
+  const riga = rigaDel(data);
+  const tabella = turnoTabella(riga, p);
+  const sab = sabatoDi(data), scambi = p.scambi || [];
+  const scambio = scambi.find((x) => x.sabato === sab && x.turno >= 1 && x.turno <= 7) || null;
+  // Chi ha fatto notte o seminotte in sostituzione, la settimana dopo fa il T5 se in tabella ha T1, T2 o T3
+  // (salvo un altro scambio).
+  const prima = scambi.find((x) => x.sabato === piuGiorni(sab, -7));
+  const dopoNotte = !scambio && !!prima && prima.turno >= 6 && tabella <= 3;
+  const turno = scambio ? scambio.turno : dopoNotte ? 5 : tabella;
+  // Per il riposo conta il turno che si fa, ma sempre con la propria licenza.
   const r = RIPOSI[Number(riga.slice(23))];
   const tocca = r && (r.turni === 'tutti' || (r.turni === '1-5' ? turno <= 5 : turno >= 6));
   const n = p.licenza || 0;
-  const inElenco = r && n > 0 && (p.mu ? n >= r.muDa && n <= r.muA : n >= r.da && (r.a === 0 || n <= r.a));
   return {
     data, turno, nome: NOME_TURNO[turno], orario: ORARI[Number(riga[20])][turno - 1].replace('-', '–'),
-    riposo: !!(tocca && inElenco), riduzione: !!(tocca && !n), nota: NOTE[data] || '',
+    riposo: !!(tocca && inRiduzione(r, n, p.mu)), riduzione: !!(tocca && !n), nota: NOTE[data] || '',
+    tabella, scambio, dopoNotte,
   };
+}
+
+// Proposte di cambio turno tra gli utenti dell'app (collezione in comune "cambi"):
+// { da, daNome, daLicenza, daMu, daTurno, sabato, cerca (turno cercato, 0 = qualsiasi), nota,
+//   stato: 'aperta' | 'accettata' | 'annullata', con, conNome, conLicenza, conMu, conTurno }.
+// Chi propone cede il proprio turno di tabella (daTurno) e fa quello di chi accetta (conTurno), e viceversa.
+
+// Gli scambi che derivano dalle proposte accettate, per l'utente uid: stesso formato di p.scambi.
+export function scambiDaCambi(cambi, uid) {
+  const out = [];
+  for (const c of cambi || []) {
+    if (c.stato !== 'accettata') continue;
+    if (c.da === uid) out.push({ sabato: c.sabato, turno: c.conTurno, licenza: c.conLicenza, mu: !!c.conMu, nota: c.conNome || '', cambio: c.id });
+    else if (c.con === uid) out.push({ sabato: c.sabato, turno: c.daTurno, licenza: c.daLicenza, mu: !!c.daMu, nota: c.daNome || '', cambio: c.id });
+  }
+  return out;
+}
+
+// Perché l'utente uid, con il profilo p, non può accettare la proposta c: testo vuoto se può.
+export function motivoNoCambio(c, p, uid) {
+  if (c.stato !== 'aperta') return 'La proposta non è più disponibile.';
+  if (c.da === uid) return 'È una tua proposta.';
+  if (!profiloCompleto(p) || !p.licenza) return 'Per accettare imposta turno e numero di licenza in Altro → Il mio turno.';
+  if ((p.scambi || []).some((x) => x.sabato === c.sabato)) return 'Quella settimana hai già uno scambio.';
+  const mio = turnoDel(c.sabato, { ...p, scambi: [] });
+  if (!mio) return 'Settimana fuori dal prospetto.';
+  if (mio.tabella === c.daTurno) return `Quella settimana hai anche tu il T${mio.tabella}.`;
+  if (c.cerca && c.cerca !== mio.tabella) return `Cerca il T${c.cerca}, tu quella settimana hai il T${mio.tabella}.`;
+  return '';
+}
+
+// Controlli su uno scambio nella settimana che inizia il sabato indicato, con il turno scelto e la licenza
+// del collega (0 se non si conosce). Restituisce gli avvisi da mostrare; non impedisce di salvarlo.
+export function avvisiScambio(p, sabato, turno, licenzaCollega = 0, muCollega = false) {
+  const avvisi = [];
+  let riduzione = false, diversi = false;
+  for (let i = 0; i < 7; i++) {
+    const g = piuGiorni(sabato, i);
+    if (g < INIZIO || g > FINE) continue;
+    const r = RIPOSI[Number(rigaDel(g).slice(23))];
+    // Contano i periodi di riduzione di agosto e di dicembre-gennaio, non i fine settimana.
+    if (!r || !PERIODI_RIDUZIONE.some(([dal, al]) => g >= dal && g <= al)) continue;
+    riduzione = true;
+    if (p.licenza && licenzaCollega && inRiduzione(r, p.licenza, p.mu) !== inRiduzione(r, licenzaCollega, muCollega)) diversi = true;
+  }
+  if (diversi) avvisi.push('In questa settimana una delle due licenze è in riduzione organico e l\'altra no: il cambio turno è ammesso solo tra licenze non in riduzione o dello stesso periodo.');
+  else if (riduzione && !(p.licenza && licenzaCollega)) avvisi.push('In questa settimana c\'è una riduzione organico: il cambio turno è ammesso solo tra licenze non in riduzione o dello stesso periodo.');
+  if (turno >= 6) avvisi.push('Dopo notte o seminotte in sostituzione, il sabato successivo fai il turno di pomeriggio T5 se in tabella hai T1, T2 o T3: ti serve anche la fustella T5.');
+  return avvisi;
 }
 
 // Prossimi eventi dal giorno indicato: riposi (giorni consecutivi uniti) e cambi di turno.
@@ -84,11 +166,6 @@ export function eventi(p, da, quanti = 6) {
     prima = t;
   }
   return out.slice(0, quanti);
-}
-
-// Sabato della settimana (sabato-venerdì) che contiene il giorno.
-export function sabatoDi(data) {
-  return piuGiorni(data, -((daYmd(data).getDay() + 1) % 7));
 }
 
 /* ---------- Regole, riassunte dalla determinazione ---------- */
@@ -132,6 +209,15 @@ export const REGOLE = [
     'Chi è esentato dal proprio turno deve ritirare la fustella con la lettera E entro 10 giorni dal rilascio dell\'esenzione e applicarla sulla vettura.',
     'I cambi turno settimanali durano 7 giorni, dal sabato al venerdì, con le fustelle da T1 a T7; si possono fare tra licenze pari e dispari, pari con pari, dispari con dispari.',
     'Vetture attrezzate per il trasporto di persone con disabilità: l\'esenzione dal turno vale solo per quel tipo di trasporto.',
+  ]],
+  ['Cambio turno settimanale (scambio con un collega)', [
+    'Dura sempre 7 giorni, dal sabato al venerdì, e si fa con le fustelle da T1 a T7.',
+    'Si può fare tra licenze pari e dispari, pari con pari, dispari con dispari.',
+    'Per i riposi si segue sempre la propria licenza, non quella del collega sostituito.',
+    'Chi fa notte o seminotte in sostituzione, il sabato successivo fa il pomeriggio T5 se in tabella ha T1, T2 o T3 (salvo un altro cambio): serve anche la fustella T5.',
+    'Nei periodi di riduzione organico (agosto, dicembre–gennaio) il cambio è ammesso solo tra licenze non in riduzione o dello stesso periodo di riduzione.',
+    'Tutti i cambi turno vanno comunicati ad ADR, che registra la posizione di entrambi anche su richiesta di uno solo.',
+    'Il periodo di riduzione organico assegnato si può cambiare solo tra licenze pari con pari e dispari con dispari, tramite le strutture abilitate, entro il 30 luglio 2027 (agosto) e il 23 dicembre 2027 (dicembre–gennaio).',
   ]],
   ['Turno spezzato (facoltativo)', [
     'Riservato ai gruppi senza turno fisso, esenzione o seconda guida, e non alle licenze in seminotte (T6) e notte (T7).',

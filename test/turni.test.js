@@ -128,3 +128,134 @@ test('eventi: nessuno con profilo incompleto', () => {
   assert.deepEqual(turni.eventi(null, turni.INIZIO), []);
   assert.deepEqual(turni.eventi({ tipo: 'ordinario' }, turni.INIZIO), []);
 });
+
+test('prospetto: il turno ordinario non cambia dentro la settimana sabato-venerdì', () => {
+  for (const data of giorni) {
+    if (turni.sabatoDi(data) < turni.INIZIO) continue;
+    for (let gruppo = 1; gruppo <= 20; gruppo++) {
+      assert.equal(turni.turnoGruppo(data, gruppo), turni.turnoGruppo(turni.sabatoDi(data), gruppo), `${data} gruppo ${gruppo}`);
+    }
+  }
+});
+
+test('scambi: per sette giorni si fa il turno scambiato, con i suoi orari', () => {
+  const base = { tipo: 'ordinario', gruppo: 12, licenza: 100 };
+  const sabato = '2027-01-23';
+  const tabella = turni.turnoDel(sabato, base).turno;
+  const nuovo = tabella === 4 ? 5 : 4;
+  const p = { ...base, scambi: [{ sabato, turno: nuovo, licenza: 3456 }] };
+  for (let i = 0; i < 7; i++) {
+    const g = turni.piuGiorni(sabato, i), t = turni.turnoDel(g, p);
+    assert.equal(t.turno, nuovo, g);
+    assert.equal(t.tabella, tabella);
+    assert.equal(t.scambio.licenza, 3456);
+    // Stesso orario di un gruppo che quel giorno ha quel turno in tabella.
+    const altro = Array.from({ length: 20 }, (_, k) => k + 1).find((k) => turni.turnoGruppo(g, k) === nuovo);
+    assert.equal(t.orario, turni.turnoDel(g, { tipo: 'ordinario', gruppo: altro }).orario, g);
+  }
+  // Prima e dopo la settimana vale la tabella.
+  assert.equal(turni.turnoDel(turni.piuGiorni(sabato, -1), p).scambio, null);
+  assert.equal(turni.turnoDel(turni.piuGiorni(sabato, 7), p).scambio, null);
+  assert.equal(turni.turnoDel(turni.piuGiorni(sabato, 7), p).turno, turni.turnoDel(turni.piuGiorni(sabato, 7), base).turno);
+});
+
+test('scambi: dopo notte o seminotte in sostituzione, T5 se in tabella c\'è T1, T2 o T3', () => {
+  // Per ogni gruppo e ogni settimana: scambio in notte, poi si guarda la settimana dopo.
+  let conT5 = 0, senza = 0;
+  for (let gruppo = 1; gruppo <= 20; gruppo++) {
+    const base = { tipo: 'ordinario', gruppo, licenza: 100 };
+    for (let sab = turni.INIZIO; turni.piuGiorni(sab, 13) <= turni.FINE; sab = turni.piuGiorni(sab, 7)) {
+      if (turni.turnoDel(sab, base).turno >= 6) continue;
+      const dopo = turni.piuGiorni(sab, 7);
+      const t = turni.turnoDel(dopo, { ...base, scambi: [{ sabato: sab, turno: 7 }] });
+      if (t.tabella <= 3) { assert.equal(t.turno, 5); assert.equal(t.dopoNotte, true); conT5++; }
+      else { assert.equal(t.turno, t.tabella); assert.equal(t.dopoNotte, false); senza++; }
+      // Un altro scambio nella settimana dopo ha la precedenza.
+      const altro = turni.turnoDel(dopo, { ...base, scambi: [{ sabato: sab, turno: 7 }, { sabato: dopo, turno: 3 }] });
+      assert.equal(altro.turno, 3);
+      assert.equal(altro.dopoNotte, false);
+    }
+  }
+  assert.ok(conT5 > 0 && senza > 0);
+  // Uno scambio in un turno di giorno non cambia la settimana dopo.
+  const base = { tipo: 'ordinario', gruppo: 1, licenza: 100 };
+  const dopo = turni.piuGiorni(turni.INIZIO, 7);
+  assert.equal(turni.turnoDel(dopo, { ...base, scambi: [{ sabato: turni.INIZIO, turno: 4 }] }).dopoNotte, false);
+});
+
+test('scambi: per il riposo conta la propria licenza e il turno che si fa', () => {
+  // Agosto, periodo A: la licenza 2000 riposa tutta la settimana qualunque turno faccia; la 100 no.
+  const sabato = '2027-07-31';
+  for (const turno of [1, 4, 7]) {
+    assert.equal(turni.turnoDel('2027-08-04', { tipo: 'ordinario', gruppo: 1, licenza: 2000, scambi: [{ sabato, turno, licenza: 100 }] }).riposo, true);
+    assert.equal(turni.turnoDel('2027-08-04', { tipo: 'ordinario', gruppo: 1, licenza: 100, scambi: [{ sabato, turno, licenza: 2000 }] }).riposo, false);
+  }
+});
+
+test('scambi: avvisi su riduzione organico e sul T5 dopo la notte', () => {
+  const p = { tipo: 'ordinario', gruppo: 1, licenza: 2000 };
+  // Agosto, periodo A (1731–3461): 2000 e 3000 nello stesso periodo, 2000 e 100 no.
+  assert.equal(turni.avvisiScambio(p, '2027-07-31', 4, 3000).length, 0);
+  assert.match(turni.avvisiScambio(p, '2027-07-31', 4, 100)[0], /riduzione organico/);
+  assert.match(turni.avvisiScambio(p, '2027-07-31', 4)[0], /riduzione organico/);
+  assert.match(turni.avvisiScambio({ ...p, licenza: 0 }, '2027-07-31', 4, 100)[0], /riduzione organico/);
+  // Una settimana normale, anche con riduzione nel fine settimana, non dà avvisi.
+  assert.deepEqual(turni.avvisiScambio(p, '2027-02-13', 4, 100), []);
+  assert.deepEqual(turni.avvisiScambio(p, '2027-01-23', 4), []);
+  // Dicembre-gennaio, periodo A (2163–4326) dal 24 al 28 dicembre.
+  assert.match(turni.avvisiScambio({ ...p, licenza: 3000 }, '2027-12-25', 4, 100)[0], /riduzione organico/);
+  assert.equal(turni.avvisiScambio({ ...p, licenza: 3000 }, '2027-12-25', 4, 4000).length, 0);
+  // Turno di notte: avviso sul T5.
+  assert.match(turni.avvisiScambio(p, '2027-07-31', 7, 3000)[0], /T5/);
+});
+
+test('scambi: gli eventi segnalano il cambio dovuto allo scambio', () => {
+  const base = { tipo: 'ordinario', gruppo: 12, licenza: 100 };
+  const sabato = '2027-02-13';
+  // Un turno diverso sia da quello in tabella sia da quello della settimana prima.
+  const occupati = [turni.turnoDel(sabato, base).turno, turni.turnoDel(turni.piuGiorni(sabato, -1), base).turno];
+  const nuovo = [1, 2, 3].find((n) => !occupati.includes(n));
+  const lista = turni.eventi({ ...base, scambi: [{ sabato, turno: nuovo }] }, '2027-02-10', 4);
+  const cambio = lista.find((e) => e.tipo === 'cambio' && e.data === sabato);
+  assert.ok(cambio);
+  assert.equal(cambio.turno.turno, nuovo);
+  assert.ok(cambio.turno.scambio);
+});
+
+test('proposte di cambio: una proposta accettata diventa uno scambio per tutti e due', () => {
+  const sabato = '2027-02-06';
+  const io = { tipo: 'ordinario', gruppo: 1, licenza: 100, mu: false };
+  const mioT = turni.turnoGruppo(sabato, 1);
+  const altroG = [...Array(20).keys()].map((i) => i + 1).find((g) => turni.turnoGruppo(sabato, g) !== mioT);
+  const altroT = turni.turnoGruppo(sabato, altroG);
+  const lui = { tipo: 'ordinario', gruppo: altroG, licenza: 3456, mu: false };
+  const aperta = { id: 'c1', da: 'A', daNome: 'Anna', daLicenza: 100, daMu: false, daTurno: mioT, sabato, cerca: 0, stato: 'aperta' };
+  assert.deepEqual(turni.scambiDaCambi([aperta], 'A'), []);
+  assert.equal(turni.motivoNoCambio(aperta, lui, 'B'), '');
+  const fatta = { ...aperta, stato: 'accettata', con: 'B', conNome: 'Bruno', conLicenza: 3456, conMu: false, conTurno: altroT };
+  const [mio] = turni.scambiDaCambi([fatta], 'A'), [suo] = turni.scambiDaCambi([fatta], 'B');
+  assert.equal(turni.turnoDel(sabato, { ...io, scambi: [mio] }).turno, altroT);
+  assert.equal(turni.turnoDel(sabato, { ...lui, scambi: [suo] }).turno, mioT);
+  assert.equal(mio.licenza, 3456);
+  assert.equal(suo.nota, 'Anna');
+  assert.deepEqual(turni.scambiDaCambi([fatta], 'C'), []);
+  assert.deepEqual(turni.scambiDaCambi([{ ...fatta, stato: 'annullata' }], 'A'), []);
+});
+
+test('proposte di cambio: quando non si può accettare', () => {
+  const sabato = '2027-02-06';
+  const mioT = turni.turnoGruppo(sabato, 1);
+  const stesso = [...Array(20).keys()].map((i) => i + 1).find((g) => g !== 1 && turni.turnoGruppo(sabato, g) === mioT);
+  const altroG = [...Array(20).keys()].map((i) => i + 1).find((g) => turni.turnoGruppo(sabato, g) !== mioT);
+  const altroT = turni.turnoGruppo(sabato, altroG);
+  const c = { id: 'c1', da: 'A', daLicenza: 100, daTurno: mioT, sabato, cerca: 0, stato: 'aperta' };
+  const lui = { tipo: 'ordinario', gruppo: altroG, licenza: 3456, mu: false };
+  assert.match(turni.motivoNoCambio(c, lui, 'A'), /tua proposta/);
+  assert.match(turni.motivoNoCambio({ ...c, stato: 'accettata' }, lui, 'B'), /non è più disponibile/);
+  assert.match(turni.motivoNoCambio(c, { ...lui, licenza: 0 }, 'B'), /licenza/);
+  assert.match(turni.motivoNoCambio(c, { ...lui, gruppo: stesso }, 'B'), /anche tu/);
+  assert.match(turni.motivoNoCambio(c, { ...lui, scambi: [{ sabato, turno: 1 }] }, 'B'), /già uno scambio/);
+  const diverso = [1, 2, 3, 4, 5, 6, 7].find((t) => t !== altroT && t !== mioT);
+  assert.match(turni.motivoNoCambio({ ...c, cerca: diverso }, lui, 'B'), /Cerca il T/);
+  assert.equal(turni.motivoNoCambio({ ...c, cerca: altroT }, lui, 'B'), '');
+});

@@ -78,6 +78,12 @@ const errore = (e) => {
   toast('Errore: ' + (e?.message || e));
 };
 
+// Errori sulle proposte di cambio turno: non fanno uscire dall'account (può essere una proposta già presa da un altro).
+const erroreCambi = (e) => {
+  console.error(e);
+  toast(e?.code === 'permission-denied' ? 'Operazione non riuscita: la proposta non è più disponibile' : 'Errore: ' + (e?.message || e));
+};
+
 function scarica(nome, contenuto, tipo) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([contenuto], { type: tipo }));
@@ -116,7 +122,7 @@ const state = {
   bozzaMetodo: null,
   // Turni: sabato della settimana mostrata (vuoto = quella di oggi) e regola aperta.
   settimanaTurni: '', regolaAperta: -1,
-  mov: [], scad: [], imp: {}, filtro: 'tutti', filtroMetodo: '', msgLogin: '',
+  mov: [], scad: [], imp: {}, cambi: [], cambiErr: false, filtro: 'tutti', filtroMetodo: '', msgLogin: '',
 };
 let unsubMov = null;
 let unsubAltri = [];
@@ -132,6 +138,11 @@ function ascoltaTutto() {
   unsubAltri = [
     store.subscribe('scadenze', null, (l) => { state.scad = l; render(); }, errore),
     store.subscribe('impostazioni', null, (l) => { state.imp = l.find((x) => x.id === 'main') || {}; render(); }, errore),
+    // Proposte di cambio turno in comune tra gli account, dalla settimana scorsa in poi (serve per il T5 dopo la notte).
+    // Se le regole di Firestore non le prevedono ancora, il resto dell'app continua a funzionare.
+    store.comune.subscribe('cambi', { campo: 'sabato', valore: turni.piuGiorni(turni.sabatoDi(oggi()), -7) },
+      (l) => { state.cambi = l; state.cambiErr = false; render(); },
+      (e) => { console.error(e); state.cambi = []; state.cambiErr = true; render(); }),
   ];
 }
 
@@ -139,7 +150,7 @@ function smettiDiAscoltare() {
   unsubMov?.(); unsubMov = null;
   unsubAltri.forEach((u) => u());
   unsubAltri = [];
-  state.mov = []; state.scad = []; state.imp = {};
+  state.mov = []; state.scad = []; state.imp = {}; state.cambi = []; state.cambiErr = false;
 }
 
 /* ---------- Calcoli ---------- */
@@ -215,7 +226,14 @@ function vaiA(anno, mese) {
 }
 
 /* ---------- Turni ---------- */
-const profiloTurno = () => state.imp.turno || null;
+// Il profilo dei turni con gli scambi settimanali (salvati a parte, in impostazioni.scambi).
+// Quelli concordati nell'app con un collega (proposte accettate) vengono prima di quelli segnati a mano.
+const scambiMiei = () => (Array.isArray(state.imp.scambi) ? state.imp.scambi : []);
+const scambi = () => [...turni.scambiDaCambi(state.cambi, state.user?.uid), ...scambiMiei()];
+const nomeMio = () => (state.imp.nome || state.user?.name || '').trim();
+const chi = (nome, licenza, mu) => `${nome ? esc(nome) : 'Collega'}${licenza ? ` (licenza ${mu ? 'MU ' : ''}${licenza})` : ''}`;
+const profiloTurno = () => (state.imp.turno ? { ...state.imp.turno, scambi: scambi() } : null);
+const etichettaSett = (sab) => `${giornoBreve(sab)} – ${giornoBreve(turni.piuGiorni(sab, 6))}`;
 const giornoBreve = (s) => parseYmd(s).toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short' });
 // Settimana (sabato-venerdì) mostrata nella scheda Turni, sempre dentro il periodo del prospetto.
 function settimanaTurni() {
@@ -234,7 +252,7 @@ function testoEvento(e) {
     info: e.dal === e.al ? giornoBreve(e.dal) : `da ${giornoBreve(e.dal)} a ${giornoBreve(e.al)}`,
   };
   return {
-    quando: e.data, titolo: `${e.tipo === 'inizio' ? 'Nuova turnazione' : 'Cambio turno'}: ${e.turno.nome} (T${e.turno.turno})`,
+    quando: e.data, titolo: `${e.tipo === 'inizio' ? 'Nuova turnazione' : e.turno.scambio ? 'Scambio di turno' : 'Cambio turno'}: ${e.turno.nome} (T${e.turno.turno})`,
     info: `${giornoBreve(e.data)} · ${e.turno.orario}`,
   };
 }
@@ -262,9 +280,123 @@ function cardTurno(data) {
       <p class="turno-grande${t.riposo ? ' rosso' : ''}">${t.riposo ? 'Riposo' : t.orario}</p>
       <p class="nota">${t.riposo ? `Licenza non in servizio (riduzione organico). Il tuo turno sarebbe T${t.turno} ${t.nome}, ${t.orario}.`
         : `Turno ${t.turno} · ${t.nome} · più 1 ora di flessibilità prima e dopo`}</p>
+      ${t.scambio ? `<p class="nota">Scambio di turno${t.scambio.licenza ? ` con la licenza ${t.scambio.licenza}` : ''}: in tabella avresti T${t.tabella} ${turni.NOME_TURNO[t.tabella]}.</p>` : ''}
+      ${t.dopoNotte ? `<p class="nota">T5 perché la settimana scorsa hai fatto notte o seminotte in sostituzione (in tabella avresti T${t.tabella}).</p>` : ''}
       ${t.riduzione ? '<p class="nota">In questo giorno c\'è una riduzione organico: inserisci il numero di licenza in <b>Altro → Il mio turno</b> per sapere se riposi.</p>' : ''}
       ${t.nota ? `<p class="nota">${esc(t.nota)}</p>` : ''}
     </section>`;
+}
+
+// Scambi di turno settimanali con un collega: elenco di quelli in corso o futuri e modulo per aggiungerne.
+function cardScambi(p, sabMostrato) {
+  const questo = turni.sabatoDi(oggi());
+  const lista = scambiMiei().filter((x) => x.sabato >= questo).sort((a, b) => a.sabato.localeCompare(b.sabato));
+  const passati = scambiMiei().length - lista.length;
+  // Settimane tra cui scegliere: da quella in corso alla fine del prospetto.
+  const settimane = [];
+  for (let s = questo < turni.INIZIO ? turni.INIZIO : questo; s <= turni.FINE; s = turni.piuGiorni(s, 7)) settimane.push(s);
+  const scelta = settimane.includes(sabMostrato) ? sabMostrato : settimane[0];
+  const senza = { ...p, scambi: [] };
+  return `<section class="card">
+      <h2>Scambi segnati a mano</h2>
+      ${lista.length ? `<ul class="lista-scad">${lista.map((x) => {
+        const mio = turni.turnoDel(x.sabato, senza);
+        return `<li class="scad">
+          <button class="scad-corpo" data-a="settimanaVai" data-s="${x.sabato}">
+            <span class="scad-titolo">T${x.turno} ${turni.NOME_TURNO[x.turno]} invece di T${mio.tabella} ${turni.NOME_TURNO[mio.tabella]}</span>
+            <span class="scad-info">${etichettaSett(x.sabato)}${x.licenza ? ` · con la licenza ${x.licenza}` : ''}${x.nota ? ` · ${esc(x.nota)}` : ''}</span>
+          </button>
+          <button class="btn mini pericolo" data-a="scambioTogli" data-s="${x.sabato}" aria-label="Elimina lo scambio del ${giornoBreve(x.sabato)}">✕</button>
+        </li>`;
+      }).join('')}</ul>` : '<p class="vuoto">Nessuno scambio in programma.</p>'}
+      ${passati ? `<p class="nota">${passati} ${passati === 1 ? 'scambio passato' : 'scambi passati'} non ${passati === 1 ? 'mostrato' : 'mostrati'}.</p>` : ''}
+      ${settimane.length ? `<form id="formScambio" class="sotto">
+        <div class="griglia-turno">
+          <label class="campo largo">Settimana (da sabato a venerdì)
+            <select name="sabato">${settimane.map((s) => `<option value="${s}"${s === scelta ? ' selected' : ''}>${etichettaSett(s)}</option>`).join('')}</select></label>
+          <label class="campo">Gruppo del collega
+            <select name="gruppo"><option value="">Non lo so</option>${Array.from({ length: 20 }, (_, i) => `<option value="${i + 1}">${pad(i + 1)}</option>`).join('')}</select></label>
+          <label class="campo">Turno che farò
+            <select name="turno"><option value="">Scegli</option>${[1, 2, 3, 4, 5, 6, 7].map((n) => `<option value="${n}">T${n} ${turni.NOME_TURNO[n]}</option>`).join('')}</select></label>
+          <label class="campo">Licenza del collega <small>(facoltativa)</small>
+            <input name="licenza" type="text" inputmode="numeric" placeholder="es. 3456"></label>
+          <label class="campo">Note <small>(facoltative)</small>
+            <input name="nota" type="text" maxlength="40" placeholder="es. Mario"></label>
+        </div>
+        <p class="nota" id="infoScambio">${infoScambio(p, scelta)}</p>
+        <button class="btn primario" type="submit">Aggiungi scambio</button>
+      </form>
+      <p class="nota sopra">Lo scambio dura 7 giorni, dal sabato al venerdì. Per i riposi vale sempre la tua licenza. Ricorda la fustella del turno che fai e di comunicare il cambio ad ADR.</p>` : ''}
+    </section>`;
+}
+// Cambi turno tra gli utenti dell'app: chi vuole propone la settimana che cede, un collega la accetta
+// e lo scambio compare nel calendario di tutti e due.
+function cardCambi(p, sabMostrato) {
+  if (state.cambiErr) return `<section class="card"><h2>Cambi turno con i colleghi</h2>
+    <p class="nota">Non disponibili su questo account: vanno pubblicate le regole di Firestore aggiornate.</p></section>`;
+  const io = state.user?.uid, questo = turni.sabatoDi(oggi());
+  const attuali = state.cambi.filter((c) => c.sabato >= questo).sort((a, b) => a.sabato.localeCompare(b.sabato));
+  const miei = attuali.filter((c) => c.da === io || c.con === io);
+  const fatti = miei.filter((c) => c.stato === 'accettata'), annullati = miei.filter((c) => c.stato === 'annullata');
+  const mie = miei.filter((c) => c.stato === 'aperta');
+  const altrui = attuali.filter((c) => c.stato === 'aperta' && c.da !== io);
+  const tn = (n) => `T${n} ${turni.NOME_TURNO[n]}`;
+  const riga = (titolo, info, tasto = '') => `<li class="scad"><span class="scad-corpo"><span class="scad-titolo">${titolo}</span><span class="scad-info">${info}</span></span>${tasto}</li>`;
+  const settimane = [];
+  for (let s = questo < turni.INIZIO ? turni.INIZIO : questo; s <= turni.FINE; s = turni.piuGiorni(s, 7)) settimane.push(s);
+  const scelta = settimane.includes(sabMostrato) ? sabMostrato : settimane[0];
+  const pronto = !!p.licenza;
+  return `<section class="card">
+      <h2>Cambi turno con i colleghi</h2>
+      ${fatti.length ? `<h3>Concordati</h3><ul class="lista-scad">${fatti.map((c) => {
+        const mioDa = c.da === io;
+        return riga(`Fai ${tn(mioDa ? c.conTurno : c.daTurno)}, cedi ${tn(mioDa ? c.daTurno : c.conTurno)}`,
+          `${etichettaSett(c.sabato)} · con ${mioDa ? chi(c.conNome, c.conLicenza, c.conMu) : chi(c.daNome, c.daLicenza, c.daMu)}`,
+          `<button class="btn mini pericolo" data-a="cambioAnnulla" data-id="${c.id}">Annulla</button>`);
+      }).join('')}</ul>` : ''}
+      ${annullati.length ? `<h3>Annullati</h3><ul class="lista-scad">${annullati.map((c) => riga(`Cambio annullato${c.annullataDa === io ? ' da te' : ' dal collega'}`,
+          `${etichettaSett(c.sabato)} · con ${c.da === io ? chi(c.conNome, c.conLicenza, c.conMu) : chi(c.daNome, c.daLicenza, c.daMu)}`,
+          c.da === io ? `<button class="btn mini pericolo" data-a="cambioTogli" data-id="${c.id}" aria-label="Rimuovi">✕</button>` : '')).join('')}</ul>` : ''}
+      <h3>Proposte dei colleghi</h3>
+      ${altrui.length ? `<ul class="lista-scad">${altrui.map((c) => {
+        const no = turni.motivoNoCambio(c, p, io);
+        return riga(`${chi(c.daNome, c.daLicenza, c.daMu)} cede ${tn(c.daTurno)}`,
+          `${etichettaSett(c.sabato)} · cerca ${c.cerca ? tn(c.cerca) : 'un turno qualsiasi'}${c.nota ? ` · ${esc(c.nota)}` : ''}${no ? `<br>${esc(no)}` : ''}`,
+          no ? '' : `<button class="btn mini primario" data-a="cambioAccetta" data-id="${c.id}">Accetta</button>`);
+      }).join('')}</ul>` : '<p class="vuoto">Nessuna proposta dai colleghi.</p>'}
+      ${mie.length ? `<h3>Le mie proposte in attesa</h3><ul class="lista-scad">${mie.map((c) => riga(`Cedo ${tn(c.daTurno)}`,
+          `${etichettaSett(c.sabato)} · cerco ${c.cerca ? tn(c.cerca) : 'un turno qualsiasi'}${c.nota ? ` · ${esc(c.nota)}` : ''}`,
+          `<button class="btn mini pericolo" data-a="cambioTogli" data-id="${c.id}" aria-label="Ritira la proposta">✕</button>`)).join('')}</ul>` : ''}
+      ${!pronto ? '<p class="nota sopra">Per proporre o accettare un cambio inserisci il numero di licenza in <b>Altro → Il mio turno</b>.</p>'
+        : settimane.length ? `<form id="formCambio" class="sotto">
+        <div class="griglia-turno">
+          <label class="campo largo">Settimana che cedo (da sabato a venerdì)
+            <select name="sabato">${settimane.map((s) => `<option value="${s}"${s === scelta ? ' selected' : ''}>${etichettaSett(s)}</option>`).join('')}</select></label>
+          <label class="campo">Turno che cerco
+            <select name="cerca"><option value="0">Qualsiasi</option>${[1, 2, 3, 4, 5, 6, 7].map((n) => `<option value="${n}">${tn(n)}</option>`).join('')}</select></label>
+          <label class="campo">Il tuo nome
+            <input name="nome" type="text" maxlength="30" required value="${esc(nomeMio())}" placeholder="lo vedono i colleghi"></label>
+          <label class="campo largo">Note <small>(facoltative)</small>
+            <input name="nota" type="text" maxlength="60" placeholder="es. mi serve la mattina libera"></label>
+        </div>
+        <p class="nota" id="infoCambio">${infoScambio(p, scelta)}</p>
+        <button class="btn primario" type="submit">Proponi il cambio</button>
+      </form>
+      <p class="nota sopra">La proposta è visibile agli altri utenti dell'app con il tuo nome e il numero di licenza. Quando un collega la accetta, lo scambio compare nel calendario di tutti e due. Fustelle e comunicazione ad ADR restano a carico vostro.</p>` : ''}
+    </section>`;
+}
+// Avviso nella schermata principale: proposte dei colleghi che potresti accettare.
+function avvisoCambi() {
+  const p = profiloTurno(), io = state.user?.uid;
+  if (!turni.profiloCompleto(p)) return '';
+  const n = state.cambi.filter((c) => c.sabato >= turni.sabatoDi(oggi()) && !turni.motivoNoCambio(c, p, io)).length;
+  return n ? `<section class="card"><h2><span>${n === 1 ? 'Una proposta' : `${n} proposte`} di cambio turno</span><button class="btn mini" data-a="tab" data-t="turni">Vedi</button></h2>
+    <p class="nota">${n === 1 ? 'Un collega propone' : 'Dei colleghi propongono'} un cambio turno che potresti accettare.</p></section>` : '';
+}
+// Riga sotto il modulo: il turno che avresti in tabella nella settimana scelta.
+function infoScambio(p, sabato) {
+  const mio = turni.turnoDel(sabato, { ...p, scambi: [] });
+  return mio ? `In tabella quella settimana hai T${mio.tabella} ${turni.NOME_TURNO[mio.tabella]}.` : '';
 }
 
 function vistaTurni() {
@@ -278,13 +410,17 @@ function vistaTurni() {
       <h2><span>Settimana ${etichettaSettimana()}</span>${sab === turni.sabatoDi(oggi()) || oggi() < turni.INIZIO || oggi() > turni.FINE ? '' : '<button class="btn mini" data-a="settimanaOggi">Oggi</button>'}</h2>
       <ul class="settimana">${settimana.map((t) => `<li class="${t.data === oggi() ? 'oggi' : ''}${t.riposo ? ' riposo' : ''}">
         <span class="sett-giorno">${giornoBreve(t.data)}</span>
-        <span class="sett-turno">${t.riposo ? 'Riposo' : `T${t.turno} ${t.nome}`}${t.riduzione ? ' <small>riduzione organico</small>' : ''}${t.nota ? ' <small>vedi avviso</small>' : ''}</span>
+        <span class="sett-turno">${t.riposo ? 'Riposo' : `T${t.turno} ${t.nome}`}${t.scambio ? ' <small>scambio</small>' : ''}${t.dopoNotte ? ' <small>dopo la sostituzione</small>' : ''}${t.riduzione ? ' <small>riduzione organico</small>' : ''}${t.nota ? ' <small>vedi avviso</small>' : ''}</span>
         <span class="sett-orario">${t.riposo ? '–' : t.orario}</span>
       </li>`).join('')}</ul>
+      ${settimana[0]?.scambio ? `<p class="nota"><b>Scambio di turno</b>${settimana[0].scambio.licenza ? ` con la licenza ${settimana[0].scambio.licenza}` : ''}: in tabella avresti T${settimana[0].tabella} ${turni.NOME_TURNO[settimana[0].tabella]}. Esponi la fustella T${settimana[0].turno} e comunica il cambio ad ADR.</p>` : ''}
+      ${settimana.some((t) => t.dopoNotte) ? '<p class="nota"><b>T5 dopo la sostituzione:</b> la settimana scorsa hai fatto notte o seminotte al posto di un collega, quindi questa settimana fai il pomeriggio T5. Serve la fustella T5.</p>' : ''}
       ${settimana.filter((t) => t.nota).map((t) => `<p class="nota"><b>${giornoBreve(t.data)}:</b> ${esc(t.nota)}</p>`).join('')}
       ${settimana.some((t) => t.riduzione) ? '<p class="nota">Nei giorni con "riduzione organico" riposa una parte delle licenze: inserisci il numero di licenza in <b>Altro → Il mio turno</b> per sapere se tocca a te.</p>' : ''}
       <p class="nota">${esc(tipo)}${p.tipo === 'ordinario' ? `, gruppo ${pad(p.gruppo)}` : ''}${p.licenza ? `, licenza ${p.mu ? 'MU ' : ''}${p.licenza}` : ''}. Orari senza la flessibilità (1 ora prima e 1 ora dopo).</p>
     </section>
+    ${cardCambi(p, sab)}
+    ${cardScambi(p, sab)}
     <section class="card">
       <h2>Prossimi riposi e cambi turno</h2>
       ${prossimi.length ? `<ul class="lista-scad">${prossimi.map(rigaEvento).join('')}</ul>` : '<p class="vuoto">Niente in programma nel periodo del prospetto.</p>'}
@@ -460,7 +596,7 @@ function vistaRiepilogo() {
       <div class="kpi-box"><span>Incassi</span><strong class="verde">${fmt(tInc)}</strong></div>
       <div class="kpi-box"><span>Spese</span><strong class="rosso">${fmt(tSp)}</strong>${tComm ? `<small>di cui commissioni e fissi ${fmt(tComm)}</small>` : ''}</div>
     </section>
-    ${v === 'giorno' ? cardTurno(state.giorno) : ''}
+    ${v === 'giorno' ? cardTurno(state.giorno) + avvisoCambi() : ''}
     ${prossime.length || daiTurni.length || promemoriaKmVicini().length ? `<section class="card"><h2>Scadenze in arrivo</h2><ul class="lista-scad">${daiTurni.map(rigaEvento).join('')}${promemoriaKmVicini().map((p) => rigaPromemoriaKm(p)).join('')}${prossime.map(rigaScadenza).join('')}</ul></section>` : ''}
     ${obiettivo}
     ${mov.length ? `
@@ -1096,6 +1232,42 @@ const FORM = {
     salvaVeicolo({ promemoria: [...(veicolo().promemoria || []), { nome, ogni, ultimo }] });
     toast('Promemoria aggiunto');
   },
+  formScambio(f) {
+    const p = profiloTurno(), sabato = f.sabato.value, turno = Number(f.turno.value);
+    const testo = f.licenza.value.trim(), licenza = testo ? Number(testo) : 0;
+    if (!turno) { toast('Scegli il turno che farai'); f.turno.focus(); return; }
+    if (testo && !(Number.isInteger(licenza) && licenza > 0)) { toast('Numero di licenza non valido'); f.licenza.focus(); return; }
+    const mio = turni.turnoDel(sabato, { ...p, scambi: [] });
+    if (!mio) { toast('Settimana fuori dal prospetto'); return; }
+    if (mio.tabella === turno) { toast(`Quella settimana hai già il T${turno} in tabella`); f.turno.focus(); return; }
+    const avvisi = turni.avvisiScambio(p, sabato, turno, licenza);
+    if (avvisi.length && !confirm(`${avvisi.join('\n\n')}\n\nSalvare lo scambio?`)) return;
+    const voce = { sabato, turno };
+    if (licenza) voce.licenza = licenza;
+    if (f.nota.value.trim()) voce.nota = f.nota.value.trim();
+    if (scambi().some((x) => x.sabato === sabato && x.cambio)) { toast('Quella settimana hai già un cambio concordato con un collega'); return; }
+    const c = scambiMiei().some((x) => x.sabato === sabato);
+    // Uno scambio per settimana: quello nuovo sostituisce l'eventuale precedente.
+    store.set('impostazioni', 'main', { scambi: [...scambiMiei().filter((x) => x.sabato !== sabato), voce] }).catch(errore);
+    state.settimanaTurni = sabato;
+    toast(c ? 'Scambio aggiornato' : 'Scambio salvato');
+  },
+  formCambio(f) {
+    const p = profiloTurno(), sabato = f.sabato.value, cerca = Number(f.cerca.value) || 0;
+    const nome = f.nome.value.trim();
+    if (!nome) { toast('Scrivi il tuo nome: lo vedono i colleghi'); f.nome.focus(); return; }
+    const mio = turni.turnoDel(sabato, { ...p, scambi: [] });
+    if (!mio) { toast('Settimana fuori dal prospetto'); return; }
+    if (cerca === mio.tabella) { toast(`Quella settimana hai già il T${cerca} in tabella`); f.cerca.focus(); return; }
+    if (scambi().some((x) => x.sabato === sabato)) { toast('Quella settimana hai già uno scambio'); return; }
+    if (state.cambi.some((c) => c.da === state.user.uid && c.sabato === sabato && c.stato === 'aperta')) { toast('Hai già una proposta per quella settimana'); return; }
+    if (nome !== state.imp.nome) store.set('impostazioni', 'main', { nome }).catch(errore);
+    store.comune.add('cambi', {
+      da: state.user.uid, daNome: nome, daLicenza: p.licenza, daMu: !!p.mu, daTurno: mio.tabella,
+      sabato, cerca, nota: f.nota.value.trim(), stato: 'aperta',
+    }).catch(erroreCambi);
+    toast('Proposta pubblicata');
+  },
   formTurno(f) {
     const tipo = f.tipo.value, gruppo = Number(f.gruppo.value) || 0;
     const testo = f.licenza.value.trim();
@@ -1184,6 +1356,40 @@ const salvaMetodi = (metodi) => store.set('impostazioni', 'main', { metodi }).ca
 
 const AZIONI = {
   tab(el) { state.tab = el.dataset.t; render(); window.scrollTo(0, 0); },
+  settimanaVai(el) { state.settimanaTurni = el.dataset.s; render(); window.scrollTo(0, 0); },
+  cambioAccetta(el) {
+    const c = state.cambi.find((x) => x.id === el.dataset.id), p = profiloTurno(), io = state.user.uid;
+    if (!c) return;
+    const no = turni.motivoNoCambio(c, p, io);
+    if (no) { toast(no); return; }
+    const nome = nomeMio() || (prompt('Il tuo nome (lo vede il collega):') || '').trim();
+    if (!nome) return;
+    const mio = turni.turnoDel(c.sabato, { ...p, scambi: [] });
+    const avvisi = turni.avvisiScambio(p, c.sabato, c.daTurno, c.daLicenza, !!c.daMu);
+    const testo = `Settimana ${etichettaSett(c.sabato)}: fai il T${c.daTurno} ${turni.NOME_TURNO[c.daTurno]} di ${c.daNome || 'un collega'} e cedi il tuo T${mio.tabella} ${turni.NOME_TURNO[mio.tabella]}.`;
+    if (!confirm(`${testo}${avvisi.length ? `\n\n${avvisi.join('\n\n')}` : ''}\n\nAccettare il cambio?`)) return;
+    if (nome !== state.imp.nome) store.set('impostazioni', 'main', { nome }).catch(errore);
+    state.settimanaTurni = c.sabato;
+    store.comune.update('cambi', c.id, {
+      stato: 'accettata', con: io, conNome: nome, conLicenza: p.licenza, conMu: !!p.mu, conTurno: mio.tabella,
+    }).catch(erroreCambi);
+    toast('Cambio accettato');
+  },
+  cambioAnnulla(el) {
+    const c = state.cambi.find((x) => x.id === el.dataset.id);
+    if (!c || !confirm(`Annullare il cambio della settimana ${etichettaSett(c.sabato)}? Torna il turno di tabella per tutti e due: avvisa il collega.`)) return;
+    store.comune.update('cambi', c.id, { stato: 'annullata', annullataDa: state.user.uid }).catch(erroreCambi);
+    toast('Cambio annullato');
+  },
+  cambioTogli(el) {
+    const c = state.cambi.find((x) => x.id === el.dataset.id);
+    if (!c || (c.stato === 'aperta' && !confirm('Ritirare la proposta?'))) return;
+    store.comune.remove('cambi', c.id).catch(erroreCambi);
+  },
+  scambioTogli(el) {
+    if (!confirm(`Eliminare lo scambio della settimana ${etichettaSett(el.dataset.s)}?`)) return;
+    store.set('impostazioni', 'main', { scambi: scambiMiei().filter((x) => x.sabato !== el.dataset.s) }).catch(errore);
+  },
   veicoloModifica() { state.veicoloAperto = !state.veicoloAperto; render(); },
   salvaAncora() { FORM.formMov($('#formMov'), true); },
   nuovoRifornimento() {
@@ -1388,6 +1594,14 @@ document.addEventListener('change', (e) => {
   if (e.target.name === 'categoria' && e.target.form?.id === 'formMov') campiVeicolo(e.target.form);
   // Cambiando la cadenza di un costo fisso compare o sparisce la data di inizio.
   if (e.target.dataset.b === 'ogni') { aggiornaBozza(e.target); render(); }
+  // Scambio di turno: scelti settimana e gruppo del collega, si propone il turno che fa lui.
+  if (e.target.name === 'sabato' && e.target.form?.id === 'formCambio') $('#infoCambio').textContent = infoScambio(profiloTurno(), e.target.value);
+  const fs = e.target.form?.id === 'formScambio' ? e.target.form : null;
+  if (fs && (e.target.name === 'sabato' || e.target.name === 'gruppo')) {
+    const t = turni.turnoGruppo(fs.sabato.value, Number(fs.gruppo.value));
+    if (t) fs.turno.value = t;
+    $('#infoScambio').textContent = infoScambio(profiloTurno(), fs.sabato.value);
+  }
 });
 // I campi del tipo di pagamento aperto aggiornano la bozza mentre si scrive; si salva con il tasto Salva.
 function aggiornaBozza(campo) {
