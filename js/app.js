@@ -390,24 +390,28 @@ function cardCambi(p, sabMostrato) {
     </section>`;
 }
 // Calendario dei turni, un mese alla volta come nel Calendario dell'iPhone: il numero del giorno nel suo
-// cerchio (pieno per oggi e per il giorno scelto) e sotto il turno. I mesi si cambiano con le frecce in alto
-// o scorrendo col dito a destra e a sinistra; un tocco su un giorno ne mostra il turno sotto la griglia.
-function calendarioTurni() {
-  const p = profiloTurno(), sel = giornoTurni(), adesso = oggi();
-  const [anno, mese] = sel.split('-').map(Number), giorni = new Date(anno, mese, 0).getDate();
-  let celle = '<i></i>'.repeat((new Date(anno, mese - 1, 1).getDay() + 6) % 7); // la settimana parte dal lunedì
+// cerchio (pieno per oggi e per il giorno scelto) e sotto il turno. Un tocco su un giorno ne mostra il turno
+// sotto la griglia. I mesi si cambiano con le frecce in alto o trascinando la griglia col dito: per questo
+// accanto al mese mostrato ci sono già, fuori vista, quello prima e quello dopo (vedi scorriMese).
+function grigliaMese(pref, p, sel) {
+  if (!pref) return '<div class="cal-pagina"></div>';
+  const [anno, mese] = pref.split('-').map(Number), giorni = new Date(anno, mese, 0).getDate(), adesso = oggi();
+  const vuote = (new Date(anno, mese - 1, 1).getDay() + 6) % 7; // la settimana parte dal lunedì
+  let celle = '<i></i>'.repeat(vuote);
   for (let n = 1; n <= giorni; n++) {
-    const g = `${anno}-${pad(mese)}-${pad(n)}`, t = turni.turnoDel(g, p);
+    const g = `${pref}-${pad(n)}`, t = turni.turnoDel(g, p);
     const festa = [0, 6].includes(parseYmd(g).getDay()) ? ' festa' : '';
     if (!t) { celle += `<span class="cal-g fuori"><b>${n}</b></span>`; continue; }
     const classi = ['cal-g', `t${t.turno}`, g === adesso ? 'oggi' : '', g === sel ? 'scelto' : '', t.riposo ? 'riposo' : '', t.scambio || t.dopoNotte ? 'scambio' : ''].filter(Boolean).join(' ');
     celle += `<button class="${classi}${festa}" data-a="calGiorno" data-g="${g}" aria-pressed="${g === sel}" aria-label="${giornoBreve(g)}: ${t.riposo ? 'riposo' : `T${t.turno} ${t.nome}`}"><b>${n}</b><small>${t.riposo ? 'R' : `T${t.turno}`}</small></button>`;
   }
-  celle += '<i></i>'.repeat((7 - (new Date(anno, mese - 1, 1).getDay() + 6 + giorni) % 7) % 7); // completa l'ultima riga
-  return `<div class="cal-mese">
-      <div class="cal-griglia cal-nomi">${['L', 'M', 'M', 'G', 'V', 'S', 'D'].map((x) => `<span>${x}</span>`).join('')}</div>
-      <div class="cal-griglia">${celle}</div>
-    </div>
+  celle += '<i></i>'.repeat((7 - (vuote + giorni) % 7) % 7); // completa l'ultima riga
+  return `<div class="cal-pagina"${pref === sel.slice(0, 7) ? '' : ' aria-hidden="true" inert'}><div class="cal-griglia">${celle}</div></div>`;
+}
+function calendarioTurni() {
+  const p = profiloTurno(), sel = giornoTurni();
+  return `<div class="cal-griglia cal-nomi">${['L', 'M', 'M', 'G', 'V', 'S', 'D'].map((x) => `<span>${x}</span>`).join('')}</div>
+    <div class="cal-mese"><div class="cal-pista">${[-1, 0, 1].map((d) => grigliaMese(meseVicino(d), p, sel)).join('')}</div></div>
     <p class="cal-legenda"><span class="cal-p t1"></span>Mattina <span class="cal-p t3"></span>Intermedio <span class="cal-p t4"></span>Pomeriggio <span class="cal-p t6"></span>Seminotte <span class="cal-p t7"></span>Notte <span class="cal-p riposo"></span>Riposo · il puntino segna uno scambio</p>`;
 }
 // Il turno del giorno scelto nel calendario, sotto la griglia.
@@ -1399,15 +1403,47 @@ function datiDemo() {
 /* ---------- Azioni ---------- */
 const salvaMetodi = (metodi) => store.set('impostazioni', 'main', { metodi }).catch(errore);
 
-// Calendario dei turni: passa al mese prima o dopo, senza uscire dal periodo del prospetto.
-// Nel mese nuovo resta scelto oggi, se c'è, altrimenti il primo giorno.
-function meseTurni(d) {
+// Calendario dei turni: il mese prima (d = -1) o dopo (d = 1) quello mostrato, come "2027-03";
+// vuoto se è fuori dal periodo del prospetto.
+function meseVicino(d) {
   const [a, m] = giornoTurni().split('-').map(Number), primo = new Date(a, m - 1 + d, 1);
   const pref = `${primo.getFullYear()}-${pad(primo.getMonth() + 1)}`;
-  if (pref < turni.INIZIO.slice(0, 7) || pref > turni.FINE.slice(0, 7)) return;
+  return pref < turni.INIZIO.slice(0, 7) || pref > turni.FINE.slice(0, 7) ? '' : pref;
+}
+// Passa a quel mese: resta scelto oggi, se c'è, altrimenti il primo giorno.
+function meseTurni(d) {
+  const pref = meseVicino(d);
+  if (!pref) return;
   const g = oggi().startsWith(pref) ? oggi() : `${pref}-01`;
   state.giornoTurni = g < turni.INIZIO ? turni.INIZIO : g > turni.FINE ? turni.FINE : g;
   render();
+}
+// Lo stesso, ma facendo scorrere la griglia fino al mese nuovo (d = 0 la riporta al suo posto).
+// daPx è lo spostamento già fatto col dito, da cui parte l'animazione.
+let scorre = false;
+function scorriMese(d, daPx = 0) {
+  const pista = $('.cal-pista'), box = pista?.parentElement;
+  if (d && !meseVicino(d)) d = 0;
+  if (!pista || matchMedia('(prefers-reduced-motion: reduce)').matches || (!d && !daPx)) { if (d) meseTurni(d); else if (pista) pista.style.transform = ''; return; }
+  if (scorre) return;
+  scorre = true;
+  // L'altezza segue il mese di arrivo, che può avere una riga in più o in meno.
+  box.style.height = `${box.offsetHeight}px`;
+  pista.style.transform = `translateX(calc(-100% + ${daPx}px))`;
+  pista.offsetWidth; // fissa il punto di partenza prima di animare
+  pista.classList.add('animata');
+  box.classList.add('animata');
+  pista.style.transform = `translateX(${-100 * (1 + d)}%)`;
+  box.style.height = `${pista.children[1 + d].firstElementChild.offsetHeight}px`;
+  let fatto = false;
+  const fine = () => {
+    if (fatto) return;
+    fatto = true; scorre = false;
+    if (d) meseTurni(d);
+    else if (pista.isConnected) { pista.classList.remove('animata'); box.classList.remove('animata'); pista.style.transform = ''; box.style.height = ''; }
+  };
+  pista.addEventListener('transitionend', (e) => { if (e.target === pista && e.propertyName === 'transform') fine(); });
+  setTimeout(fine, 400);
 }
 
 const AZIONI = {
@@ -1481,7 +1517,7 @@ const AZIONI = {
   periodo(el) {
     const d = Number(el.dataset.d);
     if (state.tab === 'turni') {
-      meseTurni(d);
+      scorriMese(d);
       return;
     }
     // Il passo dipende dal periodo scelto nella scheda aperta (mese nei movimenti).
@@ -1648,17 +1684,35 @@ document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-a]');
   if (el) AZIONI[el.dataset.a]?.(el);
 });
-// Calendario dei turni: scorrendo col dito in orizzontale sulla griglia si cambia mese.
+// Calendario dei turni: la griglia segue il dito in orizzontale e, al rilascio, passa al mese vicino
+// se la si è trascinata abbastanza (più di un quinto della larghezza) o con un colpo veloce; altrimenti torna al suo posto.
 let tocco = null;
 document.addEventListener('touchstart', (e) => {
-  tocco = e.touches.length === 1 && e.target.closest?.('.cal-mese') ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+  const box = e.touches.length === 1 && !scorre ? e.target.closest?.('.cal-mese') : null;
+  tocco = box ? { box, pista: box.firstElementChild, x: e.touches[0].clientX, y: e.touches[0].clientY, t: e.timeStamp, dx: 0, verso: '' } : null;
 }, { passive: true });
-document.addEventListener('touchend', (e) => {
+document.addEventListener('touchmove', (e) => {
   if (!tocco) return;
-  const dx = e.changedTouches[0].clientX - tocco.x, dy = e.changedTouches[0].clientY - tocco.y;
-  tocco = null;
-  if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) meseTurni(dx < 0 ? 1 : -1);
+  const dx = e.touches[0].clientX - tocco.x, dy = e.touches[0].clientY - tocco.y;
+  if (!tocco.verso) {
+    if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+    tocco.verso = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+  }
+  if (tocco.verso !== 'x' || !tocco.pista.isConnected) return;
+  // Dove non c'è un altro mese la griglia oppone resistenza.
+  tocco.dx = meseVicino(dx < 0 ? 1 : -1) ? dx : dx / 4;
+  tocco.pista.style.transform = `translateX(calc(-100% + ${tocco.dx}px))`;
 }, { passive: true });
+const fineTocco = (e) => {
+  const t = tocco;
+  tocco = null;
+  if (!t || t.verso !== 'x') return;
+  const veloce = Math.abs(t.dx) > 24 && Math.abs(t.dx) / Math.max(1, e.timeStamp - t.t) > 0.35;
+  const cambia = e.type === 'touchend' && (veloce || Math.abs(t.dx) > t.box.offsetWidth / 5);
+  scorriMese(cambia ? (t.dx < 0 ? 1 : -1) : 0, t.dx);
+};
+document.addEventListener('touchend', fineTocco, { passive: true });
+document.addEventListener('touchcancel', fineTocco, { passive: true });
 
 document.addEventListener('submit', (e) => {
   e.preventDefault();

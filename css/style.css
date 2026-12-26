@@ -331,10 +331,15 @@ dialog .azioni { position: sticky; bottom: 0; margin: 0 -20px -20px; padding: 12
 /* Calendario dei turni, un mese alla volta, come nel Calendario dell'iPhone. */
 .card.cal { padding: 16px 10px 14px; }
 .card.cal h2 { padding: 0 6px; font-size: 1.5rem; font-weight: 800; }
-.cal-mese { touch-action: pan-y; }
+.cal-mese { touch-action: pan-y; overflow: hidden; }
+.cal-mese.animata { transition: height .3s cubic-bezier(.2, .8, .2, 1); }
+.cal-pista { display: flex; align-items: flex-start; transform: translateX(-100%); will-change: transform; }
+.cal-pista.animata { transition: transform .3s cubic-bezier(.2, .8, .2, 1); }
+.cal-pagina { flex: 0 0 100%; min-width: 0; }
+.cal-pagina[inert] { height: 0; } /* i mesi accanto non contano per l'altezza */
 .cal-griglia { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .cal-nomi span { padding-bottom: 6px; text-align: center; font-size: .7rem; font-weight: 600; color: var(--tenue); }
-.cal-griglia > i, .cal-g { border-top: 1px solid var(--bordo); min-height: 58px; }
+.cal-griglia > i, .cal-g { border-top: 1px solid var(--bordo); box-sizing: border-box; height: 60px; }
 .cal-g { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 5px 0 6px; border-width: 1px 0 0; border-radius: 0; background: transparent; color: var(--testo); font: inherit; position: relative; -webkit-tap-highlight-color: transparent; }
 .cal-g b { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; font-size: 1.05rem; font-weight: 500; font-variant-numeric: tabular-nums; }
 .cal-g.festa b { color: var(--tenue); }
