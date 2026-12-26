@@ -120,8 +120,8 @@ const state = {
   dettaglioComm: '',
   // Altro: tipo di pagamento aperto in modifica, con i valori non ancora salvati.
   bozzaMetodo: null,
-  // Turni: sabato della settimana mostrata (vuoto = quella di oggi) e regola aperta.
-  settimanaTurni: '', regolaAperta: -1, condividi: '',
+  // Turni: giorno scelto nel calendario (vuoto = oggi) e regola aperta.
+  giornoTurni: '', regolaAperta: -1, condividi: '',
   mov: [], scad: [], imp: {}, cambi: [], cambiErr: false, filtro: 'tutti', filtroMetodo: '', msgLogin: '',
 };
 let unsubMov = null;
@@ -235,16 +235,13 @@ const chi = (nome, licenza, mu) => `${nome ? esc(nome) : 'Collega'}${licenza ? `
 const profiloTurno = () => (state.imp.turno ? { ...state.imp.turno, scambi: scambi() } : null);
 const etichettaSett = (sab) => `${giornoBreve(sab)} – ${giornoBreve(turni.piuGiorni(sab, 6))}`;
 const giornoBreve = (s) => parseYmd(s).toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short' });
-// Settimana (sabato-venerdì) mostrata nella scheda Turni, sempre dentro il periodo del prospetto.
-function settimanaTurni() {
-  const s = state.settimanaTurni || turni.sabatoDi(oggi());
-  return s < turni.INIZIO ? turni.INIZIO : s > turni.FINE ? turni.sabatoDi(turni.FINE) : s;
+// Giorno scelto nel calendario della scheda Turni, sempre dentro il periodo del prospetto.
+function giornoTurni() {
+  const g = state.giornoTurni || oggi();
+  return g < turni.INIZIO ? turni.INIZIO : g > turni.FINE ? turni.FINE : g;
 }
-function etichettaSettimana() {
-  const dal = parseYmd(settimanaTurni()), al = parseYmd(turni.piuGiorni(settimanaTurni(), 6));
-  const mese = (d) => d.toLocaleDateString('it-IT', { month: 'short' });
-  return `${dal.getDate()}${dal.getMonth() === al.getMonth() ? '' : ' ' + mese(dal)}–${al.getDate()} ${mese(al)} ${al.getFullYear()}`;
-}
+// La sua settimana (sabato-venerdì): è quella a cui si riferiscono cambi e scambi di turno.
+const settimanaTurni = () => turni.sabatoDi(giornoTurni());
 // Testi di un evento dei turni (riposo, cambio turno, inizio della turnazione).
 function testoEvento(e) {
   if (e.tipo === 'riposo') return {
@@ -259,7 +256,7 @@ function testoEvento(e) {
 function rigaEvento(e) {
   const t = testoEvento(e), g = giorniA(t.quando);
   return `<li class="scad">
-    <button class="scad-corpo" data-a="tab" data-t="turni">
+    <button class="scad-corpo" data-a="tab" data-t="turni" data-g="${t.quando}">
       <span class="scad-titolo">${t.titolo}</span>
       <span class="scad-info">${t.info}</span>
     </button>
@@ -274,7 +271,7 @@ function cardTurno(data) {
   const p = profiloTurno();
   if (!turni.profiloCompleto(p)) return '';
   const t = turni.turnoDel(data, p);
-  const testa = `<h2><span>${data === oggi() ? 'Turno di oggi' : `Turno di ${giornoBreve(data)}`}</span><button class="btn mini" data-a="tab" data-t="turni">Calendario</button></h2>`;
+  const testa = `<h2><span>${data === oggi() ? 'Turno di oggi' : `Turno di ${giornoBreve(data)}`}</span><button class="btn mini" data-a="tab" data-t="turni" data-g="${data}">Calendario</button></h2>`;
   if (!t) return `<section class="card">${testa}<p class="nota">Il prospetto dei turni va dal ${dataBreve(turni.INIZIO)} al ${dataBreve(turni.FINE)}.</p></section>`;
   return `<section class="card">${testa}
       <p class="turno-grande${t.riposo ? ' rosso' : ''}">${t.riposo ? 'Riposo' : t.orario}</p>
@@ -392,28 +389,40 @@ function cardCambi(p, sabMostrato) {
       <p class="nota sopra">La proposta è visibile agli altri utenti dell'app con il tuo nome e il numero di licenza. Quando un collega la accetta, lo scambio compare nel calendario di tutti e due. Fustelle e comunicazione ad ADR restano a carico vostro.</p>` : ''}
     </section>`;
 }
-// Calendario dei turni a mesi, da scorrere in verticale: un tocco su un giorno apre la sua settimana.
+// Calendario dei turni, un mese alla volta come nel Calendario dell'iPhone: il numero del giorno nel suo
+// cerchio (pieno per oggi e per il giorno scelto) e sotto il turno. I mesi si cambiano con le frecce in alto
+// o scorrendo col dito a destra e a sinistra; un tocco su un giorno ne mostra il turno sotto la griglia.
 function calendarioTurni() {
-  const p = profiloTurno(), sel = settimanaTurni(), adesso = oggi();
-  const mesi = [];
-  const fine = parseYmd(turni.FINE);
-  for (let d = new Date(parseYmd(turni.INIZIO).getFullYear(), parseYmd(turni.INIZIO).getMonth(), 1); d <= fine; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) {
-    const anno = d.getFullYear(), mese = d.getMonth(), giorni = new Date(anno, mese + 1, 0).getDate();
-    let celle = '<i></i>'.repeat((d.getDay() + 6) % 7); // la settimana parte dal lunedì
-    for (let n = 1; n <= giorni; n++) {
-      const g = `${anno}-${pad(mese + 1)}-${pad(n)}`, t = turni.turnoDel(g, p);
-      if (!t) { celle += `<span class="cal-g fuori">${n}</span>`; continue; }
-      const classi = ['cal-g', `t${t.turno}`, g === adesso ? 'oggi' : '', turni.sabatoDi(g) === sel ? 'scelta' : '', t.riposo ? 'riposo' : '', t.scambio || t.dopoNotte ? 'scambio' : ''].filter(Boolean).join(' ');
-      celle += `<button class="${classi}" data-a="calGiorno" data-g="${g}" aria-label="${giornoBreve(g)}: ${t.riposo ? 'riposo' : `T${t.turno} ${t.nome}`}">${n}<small>${t.riposo ? 'R' : `T${t.turno}`}</small></button>`;
-    }
-    mesi.push(`<section id="cal-${anno}-${pad(mese + 1)}"><h3>${d.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' })}</h3><div class="cal-griglia">${celle}</div></section>`);
+  const p = profiloTurno(), sel = giornoTurni(), adesso = oggi();
+  const [anno, mese] = sel.split('-').map(Number), giorni = new Date(anno, mese, 0).getDate();
+  let celle = '<i></i>'.repeat((new Date(anno, mese - 1, 1).getDay() + 6) % 7); // la settimana parte dal lunedì
+  for (let n = 1; n <= giorni; n++) {
+    const g = `${anno}-${pad(mese)}-${pad(n)}`, t = turni.turnoDel(g, p);
+    const festa = [0, 6].includes(parseYmd(g).getDay()) ? ' festa' : '';
+    if (!t) { celle += `<span class="cal-g fuori"><b>${n}</b></span>`; continue; }
+    const classi = ['cal-g', `t${t.turno}`, g === adesso ? 'oggi' : '', g === sel ? 'scelto' : '', t.riposo ? 'riposo' : '', t.scambio || t.dopoNotte ? 'scambio' : ''].filter(Boolean).join(' ');
+    celle += `<button class="${classi}${festa}" data-a="calGiorno" data-g="${g}" aria-pressed="${g === sel}" aria-label="${giornoBreve(g)}: ${t.riposo ? 'riposo' : `T${t.turno} ${t.nome}`}"><b>${n}</b><small>${t.riposo ? 'R' : `T${t.turno}`}</small></button>`;
   }
-  return `<div class="cal-testa">
-      <h2><span>Calendario dei turni</span><button class="btn mini" data-a="chiudi">Chiudi</button></h2>
+  celle += '<i></i>'.repeat((7 - (new Date(anno, mese - 1, 1).getDay() + 6 + giorni) % 7) % 7); // completa l'ultima riga
+  return `<div class="cal-mese">
       <div class="cal-griglia cal-nomi">${['L', 'M', 'M', 'G', 'V', 'S', 'D'].map((x) => `<span>${x}</span>`).join('')}</div>
+      <div class="cal-griglia">${celle}</div>
     </div>
-    <div class="cal-mesi">${mesi.join('')}</div>
     <p class="cal-legenda"><span class="cal-p t1"></span>Mattina <span class="cal-p t3"></span>Intermedio <span class="cal-p t4"></span>Pomeriggio <span class="cal-p t6"></span>Seminotte <span class="cal-p t7"></span>Notte <span class="cal-p riposo"></span>Riposo · il puntino segna uno scambio</p>`;
+}
+// Il turno del giorno scelto nel calendario, sotto la griglia.
+function giornoScelto(p) {
+  const t = turni.turnoDel(giornoTurni(), p), tipo = turni.TIPI.find(([id]) => id === p.tipo)?.[1] || '';
+  return `<div class="cal-scelto">
+      <p class="cal-data">${t.data === oggi() ? 'Oggi · ' : ''}${giornoLungo(t.data)}</p>
+      <p class="turno-grande${t.riposo ? ' rosso' : ''}">${t.riposo ? 'Riposo' : t.orario}</p>
+      <p class="nota">${t.riposo ? `Licenza non in servizio (riduzione organico). Il tuo turno sarebbe T${t.turno} ${t.nome}, ${t.orario}.` : `Turno ${t.turno} · ${t.nome}`}</p>
+      ${t.scambio ? `<p class="nota"><b>Scambio di turno</b>${t.scambio.licenza ? ` con la licenza ${t.scambio.licenza}` : ''} per tutta la settimana ${etichettaSett(settimanaTurni())}: in tabella avresti T${t.tabella} ${turni.NOME_TURNO[t.tabella]}. Esponi la fustella T${t.turno} e comunica il cambio ad ADR.</p>` : ''}
+      ${t.dopoNotte ? '<p class="nota"><b>T5 dopo la sostituzione:</b> la settimana scorsa hai fatto notte o seminotte al posto di un collega, quindi questa settimana fai il pomeriggio T5. Serve la fustella T5.</p>' : ''}
+      ${t.nota ? `<p class="nota">${esc(t.nota)}</p>` : ''}
+      ${t.riduzione ? '<p class="nota">In questo giorno c\'è una riduzione organico e riposa una parte delle licenze: inserisci il numero di licenza in <b>Altro → Il mio turno</b> per sapere se tocca a te.</p>' : ''}
+      <p class="nota">${esc(tipo)}${p.tipo === 'ordinario' ? `, gruppo ${pad(p.gruppo)}` : ''}${p.licenza ? `, licenza ${p.mu ? 'MU ' : ''}${p.licenza}` : ''}. Orari senza la flessibilità (1 ora prima e 1 ora dopo).</p>
+    </div>`;
 }
 
 // Messaggio da mandare ai colleghi (WhatsApp, Telegram…) per far conoscere una propria proposta.
@@ -445,22 +454,13 @@ function infoScambio(p, sabato) {
 function vistaTurni() {
   const p = profiloTurno(), completo = turni.profiloCompleto(p);
   const sab = settimanaTurni();
-  const settimana = completo ? Array.from({ length: 7 }, (_, i) => turni.turnoDel(turni.piuGiorni(sab, i), p)).filter(Boolean) : [];
   const prossimi = completo ? turni.eventi(p, oggi(), 6) : [];
-  const tipo = turni.TIPI.find(([id]) => id === p?.tipo)?.[1] || '';
+  const fuoriOggi = giornoTurni() === oggi() || oggi() < turni.INIZIO || oggi() > turni.FINE;
   return `
-    ${completo ? `<section class="card">
-      <h2><span>Settimana ${etichettaSettimana()}</span>${sab === turni.sabatoDi(oggi()) || oggi() < turni.INIZIO || oggi() > turni.FINE ? '' : '<button class="btn mini" data-a="settimanaOggi">Oggi</button>'}</h2>
-      <ul class="settimana">${settimana.map((t) => `<li class="${t.data === oggi() ? 'oggi' : ''}${t.riposo ? ' riposo' : ''}">
-        <span class="sett-giorno">${giornoBreve(t.data)}</span>
-        <span class="sett-turno">${t.riposo ? 'Riposo' : `T${t.turno} ${t.nome}`}${t.scambio ? ' <small>scambio</small>' : ''}${t.dopoNotte ? ' <small>dopo la sostituzione</small>' : ''}${t.riduzione ? ' <small>riduzione organico</small>' : ''}${t.nota ? ' <small>vedi avviso</small>' : ''}</span>
-        <span class="sett-orario">${t.riposo ? '–' : t.orario}</span>
-      </li>`).join('')}</ul>
-      ${settimana[0]?.scambio ? `<p class="nota"><b>Scambio di turno</b>${settimana[0].scambio.licenza ? ` con la licenza ${settimana[0].scambio.licenza}` : ''}: in tabella avresti T${settimana[0].tabella} ${turni.NOME_TURNO[settimana[0].tabella]}. Esponi la fustella T${settimana[0].turno} e comunica il cambio ad ADR.</p>` : ''}
-      ${settimana.some((t) => t.dopoNotte) ? '<p class="nota"><b>T5 dopo la sostituzione:</b> la settimana scorsa hai fatto notte o seminotte al posto di un collega, quindi questa settimana fai il pomeriggio T5. Serve la fustella T5.</p>' : ''}
-      ${settimana.filter((t) => t.nota).map((t) => `<p class="nota"><b>${giornoBreve(t.data)}:</b> ${esc(t.nota)}</p>`).join('')}
-      ${settimana.some((t) => t.riduzione) ? '<p class="nota">Nei giorni con "riduzione organico" riposa una parte delle licenze: inserisci il numero di licenza in <b>Altro → Il mio turno</b> per sapere se tocca a te.</p>' : ''}
-      <p class="nota">${esc(tipo)}${p.tipo === 'ordinario' ? `, gruppo ${pad(p.gruppo)}` : ''}${p.licenza ? `, licenza ${p.mu ? 'MU ' : ''}${p.licenza}` : ''}. Orari senza la flessibilità (1 ora prima e 1 ora dopo).</p>
+    ${completo ? `<section class="card cal">
+      <h2><span>${etichettaMeseTurni()}</span>${fuoriOggi ? '' : '<button class="btn mini" data-a="calOggi">Oggi</button>'}</h2>
+      ${calendarioTurni()}
+      ${giornoScelto(p)}
     </section>
     ${cardCambi(p, sab)}
     ${cardScambi(p, sab)}
@@ -484,8 +484,10 @@ function vistaTurni() {
     </section>`;
 }
 
+const etichettaMeseTurni = () => { const [a, m] = giornoTurni().split('-').map(Number); return `${MESI[m - 1]} ${a}`; };
+
 function etichettaPeriodo() {
-  if (state.tab === 'turni') return etichettaSettimana();
+  if (state.tab === 'turni') return etichettaMeseTurni();
   const v = vistaCorrente();
   if (v === 'giorno') return state.giorno === oggi() ? 'Oggi' : parseYmd(state.giorno).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' });
   if (v === 'trimestre') return `${trimestre() + 1}° trim. ${state.anno}`;
@@ -1111,7 +1113,7 @@ function render() {
       <div class="logo"><span>TAXI</span>Conto</div>
       ${conPeriodo ? `<div class="periodo">
         <button data-a="periodo" data-d="-1" aria-label="Periodo precedente">‹</button>
-        ${state.tab === 'turni' ? `<button class="periodo-nome" data-a="calendario" aria-label="Apri il calendario dei turni"><b>${etichettaPeriodo()}</b> ▾</button>` : `<b>${etichettaPeriodo()}</b>`}
+        <b>${etichettaPeriodo()}</b>
         <button data-a="periodo" data-d="1" aria-label="Periodo successivo">›</button>
       </div>` : ''}
     </header>
@@ -1292,7 +1294,7 @@ const FORM = {
     const c = scambiMiei().some((x) => x.sabato === sabato);
     // Uno scambio per settimana: quello nuovo sostituisce l'eventuale precedente.
     store.set('impostazioni', 'main', { scambi: [...scambiMiei().filter((x) => x.sabato !== sabato), voce] }).catch(errore);
-    state.settimanaTurni = sabato;
+    state.giornoTurni = sabato;
     toast(c ? 'Scambio aggiornato' : 'Scambio salvato');
   },
   formCambio(f) {
@@ -1397,9 +1399,20 @@ function datiDemo() {
 /* ---------- Azioni ---------- */
 const salvaMetodi = (metodi) => store.set('impostazioni', 'main', { metodi }).catch(errore);
 
+// Calendario dei turni: passa al mese prima o dopo, senza uscire dal periodo del prospetto.
+// Nel mese nuovo resta scelto oggi, se c'è, altrimenti il primo giorno.
+function meseTurni(d) {
+  const [a, m] = giornoTurni().split('-').map(Number), primo = new Date(a, m - 1 + d, 1);
+  const pref = `${primo.getFullYear()}-${pad(primo.getMonth() + 1)}`;
+  if (pref < turni.INIZIO.slice(0, 7) || pref > turni.FINE.slice(0, 7)) return;
+  const g = oggi().startsWith(pref) ? oggi() : `${pref}-01`;
+  state.giornoTurni = g < turni.INIZIO ? turni.INIZIO : g > turni.FINE ? turni.FINE : g;
+  render();
+}
+
 const AZIONI = {
-  tab(el) { state.tab = el.dataset.t; render(); window.scrollTo(0, 0); },
-  settimanaVai(el) { state.settimanaTurni = el.dataset.s; render(); window.scrollTo(0, 0); },
+  tab(el) { state.tab = el.dataset.t; if (el.dataset.g) state.giornoTurni = el.dataset.g; render(); window.scrollTo(0, 0); },
+  settimanaVai(el) { state.giornoTurni = el.dataset.s; render(); window.scrollTo(0, 0); },
   cambioAccetta(el) {
     const c = state.cambi.find((x) => x.id === el.dataset.id), p = profiloTurno(), io = state.user.uid;
     if (!c) return;
@@ -1412,7 +1425,7 @@ const AZIONI = {
     const testo = `Settimana ${etichettaSett(c.sabato)}: fai il T${c.daTurno} ${turni.NOME_TURNO[c.daTurno]} di ${c.daNome || 'un collega'} e cedi il tuo T${mio.tabella} ${turni.NOME_TURNO[mio.tabella]}.`;
     if (!confirm(`${testo}${avvisi.length ? `\n\n${avvisi.join('\n\n')}` : ''}\n\nAccettare il cambio?`)) return;
     if (nome !== state.imp.nome) store.set('impostazioni', 'main', { nome }).catch(errore);
-    state.settimanaTurni = c.sabato;
+    state.giornoTurni = c.sabato;
     store.comune.update('cambi', c.id, {
       stato: 'accettata', con: io, conNome: nome, conLicenza: p.licenza, conMu: !!p.mu, conTurno: mio.tabella,
     }).catch(erroreCambi);
@@ -1468,10 +1481,7 @@ const AZIONI = {
   periodo(el) {
     const d = Number(el.dataset.d);
     if (state.tab === 'turni') {
-      // Una settimana alla volta, senza uscire dal periodo del prospetto.
-      const s = turni.piuGiorni(settimanaTurni(), 7 * d);
-      if (s >= turni.INIZIO && s <= turni.FINE) state.settimanaTurni = s;
-      render();
+      meseTurni(d);
       return;
     }
     // Il passo dipende dal periodo scelto nella scheda aperta (mese nei movimenti).
@@ -1543,16 +1553,8 @@ const AZIONI = {
   },
   vista(el) { state.vista = el.dataset.v; allineaGiorno(); render(); },
   regola(el) { const i = Number(el.dataset.i); state.regolaAperta = state.regolaAperta === i ? -1 : i; render(); },
-  calendario() {
-    const dlg = $('#dlgCal');
-    dlg.innerHTML = `<div class="cal">${calendarioTurni()}</div>`;
-    dlg.showModal();
-    // Si apre sul mese della settimana mostrata; gli altri mesi si raggiungono scorrendo.
-    const mese = $(`#cal-${settimanaTurni().slice(0, 7)}`), lista = $('.cal-mesi');
-    if (mese) lista.scrollTop = mese.offsetTop - lista.offsetTop;
-  },
-  calGiorno(el) { state.settimanaTurni = turni.sabatoDi(el.dataset.g); chiudiDialoghi(); render(); window.scrollTo(0, 0); },
-  settimanaOggi() { state.settimanaTurni = ''; render(); },
+  calGiorno(el) { state.giornoTurni = el.dataset.g; render(); },
+  calOggi() { state.giornoTurni = ''; render(); },
   dettaglioComm(el) { state.dettaglioComm = state.dettaglioComm === el.dataset.v ? '' : el.dataset.v; render(); },
   vistaReport(el) { state.vistaReport = el.dataset.v; allineaGiorno(); render(); },
   filtro(el) { state.filtro = el.dataset.v; render(); },
@@ -1646,6 +1648,18 @@ document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-a]');
   if (el) AZIONI[el.dataset.a]?.(el);
 });
+// Calendario dei turni: scorrendo col dito in orizzontale sulla griglia si cambia mese.
+let tocco = null;
+document.addEventListener('touchstart', (e) => {
+  tocco = e.touches.length === 1 && e.target.closest?.('.cal-mese') ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+}, { passive: true });
+document.addEventListener('touchend', (e) => {
+  if (!tocco) return;
+  const dx = e.changedTouches[0].clientX - tocco.x, dy = e.changedTouches[0].clientY - tocco.y;
+  tocco = null;
+  if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) meseTurni(dx < 0 ? 1 : -1);
+}, { passive: true });
+
 document.addEventListener('submit', (e) => {
   e.preventDefault();
   FORM[e.target.id]?.(e.target);
