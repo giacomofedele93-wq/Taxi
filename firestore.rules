@@ -8,6 +8,7 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid in [
         'pO1lxTf0hIgxfIJGfZEPRisbcJk1', // proprietario
         'sUpSlooFOgT9rxLG037mwyDhnHo1', // secondo utilizzatore
+        'MPq7CxsME7eMyq0CSajUW3FEVMW2', // terzo utilizzatore
         'kUV38OAl97fKsX176zpc78RkFI93'  // sviluppo (dati finti)
       ];
     }
