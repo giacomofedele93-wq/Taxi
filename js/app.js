@@ -1134,12 +1134,14 @@ function vistaAltro() {
       <h2>Modalità demo</h2>
       <p class="nota">Firebase non è ancora configurato: i dati restano solo in questo browser. Segui il file README per collegare il tuo progetto Firebase.</p>
       <button class="btn" data-a="demo">Carica dati di esempio</button>
+      <button class="btn" data-a="demoStorico">Carica storico manutenzione</button>
       <button class="btn pericolo" data-a="svuota">Cancella dati locali</button>
     </section>` : ''}
     ${sviluppo() ? `<section class="card">
       <h2>Sviluppo</h2>
       <p class="nota">Account di sviluppo: i dati qui sono finti e separati da quelli degli altri account.</p>
       <button class="btn" data-a="demo">Carica dati di esempio</button>
+      <button class="btn" data-a="demoStorico">Carica storico manutenzione</button>
       <button class="btn pericolo" data-a="svuotaSviluppo">Cancella tutti i dati di questo account</button>
     </section>` : ''}`;
 }
@@ -1513,6 +1515,37 @@ const erroreAuth = (e) => {
 
 const sviluppo = () => !!state.user && UID_SVILUPPO.includes(state.user.uid);
 
+// Storico finto di manutenzione, due anni fino a oggi: [mesi fa, lavori, officina, note, costo, pagamento].
+const STORICO_DEMO = [
+  [23, ['Tagliando', 'Cambio olio', 'Filtri'], 'Officina Rossi', 'Olio 0W-20', 210, 'POS / carta'],
+  [22, ['Tassametro'], 'Tassametri Roma', 'Installazione e piombatura', 180, 'Contanti'],
+  [19, ['Tagliando', 'Cambio olio'], 'Officina Rossi', '', 165, 'POS / carta'],
+  [17, ['Freni anteriori'], 'Officina Rossi', 'Pastiglie', 140, 'Contanti'],
+  [15, ['Tagliando', 'Cambio olio', 'Filtri'], 'Officina Rossi', 'Anche filtro abitacolo', 225, 'POS / carta'],
+  [14, ['Gomme'], 'Gommista Tuscolana', '4 gomme 205/55 R16, equilibratura e convergenza', 420, 'POS / carta'],
+  [12, ['Climatizzatore'], 'Officina Rossi', 'Ricarica gas e igienizzazione', 90, 'Contanti'],
+  [11, ['Tagliando', 'Cambio olio'], 'Officina Rossi', '', 170, 'POS / carta'],
+  [10, ['Batteria'], 'Concessionaria', 'Batteria 12 V sostituita in garanzia', 0, 'Contanti'],
+  [9, ['Carrozzeria'], 'Carrozzeria Appia', 'Paraurti posteriore', 350, 'Bonifico'],
+  [7, ['Tagliando', 'Cambio olio', 'Filtri'], 'Officina Rossi', '', 235, 'POS / carta'],
+  [6, ['Freni anteriori', 'Freni posteriori'], 'Officina Rossi', 'Dischi e pastiglie davanti, pastiglie dietro', 390, 'POS / carta'],
+  [5, ['Luci'], '', 'Lampadina anabbagliante cambiata da me', 12, 'Contanti'],
+  [4, ['Revisione'], 'Centro revisioni', 'Esito regolare', 79, 'POS / carta'],
+  [3, ['Tagliando', 'Cambio olio'], 'Officina Rossi', '', 180, 'POS / carta'],
+  [2, ['Ammortizzatori'], 'Officina Rossi', 'Anteriori, garanzia 2 anni', 460, 'Bonifico'],
+  [1, ['Inversione gomme'], 'Gommista Tuscolana', '', 0, 'Contanti'],
+];
+// Gli id sono fissi: caricandolo di nuovo si riscrivono gli stessi interventi, senza doppioni.
+function storicoDemo(km) {
+  const alMese = Math.min(3800, km / 25);
+  STORICO_DEMO.forEach(([mesi, lavori, officina, note, importo, metodo], n) => {
+    const movId = importo ? `demo-spesa-${n}` : '';
+    const i = { data: aggiungiMesi(oggi(), -mesi), km: Math.round((km - mesi * alMese) / 10) * 10, lavori, officina, note, importo, metodo, categoria: man.categoriaSpesa(lavori), movId };
+    if (movId) store.set('movimenti', movId, { tipo: 'spesa', data: i.data, importo, categoria: i.categoria, metodo, corse: 0, km: 0, litri: 0, kmVeicolo: i.km, note: man.descrizione(i) }).catch(errore);
+    store.set('interventi', `demo-intervento-${n}`, i).catch(errore);
+  });
+}
+
 function datiDemo() {
   const scegli = (l) => l[Math.floor(Math.random() * l.length)];
   const caso = (a, b) => Math.round((a + Math.random() * (b - a)) * 100) / 100;
@@ -1540,10 +1573,7 @@ function datiDemo() {
     }
   }
   store.set('impostazioni', 'main', { veicolo: { modello: 'Toyota Corolla', targa: 'AB123CD', alimentazione: 'Ibrida', km: 96000, kmData: oggi(), promemoria: [{ nome: 'Tagliando', ogni: 15000, ultimo: 81800 }, { nome: 'Gomme', ogni: 40000, ultimo: 70000 }] } });
-  const idSpesa = store.newId(), tagliando = { data: aggiungiMesi(oggi(), -2), importo: 240, metodo: 'POS / carta', categoria: 'Manutenzione e tagliandi' };
-  store.crea('movimenti', idSpesa, { ...tagliando, tipo: 'spesa', corse: 0, km: 0, litri: 0, kmVeicolo: 87600, note: 'Tagliando, Freni anteriori · Officina Rossi' });
-  store.add('interventi', { ...tagliando, km: 87600, lavori: ['Tagliando', 'Freni anteriori'], officina: 'Officina Rossi', note: '', movId: idSpesa });
-  store.add('interventi', { data: aggiungiMesi(oggi(), -8), km: 70000, lavori: ['Gomme'], officina: '', note: 'Estive', importo: 0, metodo: 'Contanti', categoria: 'Pneumatici', movId: '' });
+  storicoDemo(96000);
   store.add('scadenze', { titolo: 'Assicurazione RC', data: aggiungiMesi(oggi(), 1), importo: 1850, ripeti: 'annuale', categoria: 'Assicurazione', note: '', fatta: false });
   store.add('scadenze', { titolo: 'Verifica tassametro', data: aggiungiMesi(oggi(), 4), importo: 0, ripeti: 'annuale', categoria: 'Altro', note: '', fatta: false });
   const d = new Date(); d.setDate(d.getDate() + 12);
@@ -1826,6 +1856,17 @@ const AZIONI = {
       const [movimenti, scadenze, interventi] = await Promise.all(['movimenti', 'scadenze', 'interventi'].map(store.getAll));
       scarica(`taxiconto-backup-${oggi()}.json`, JSON.stringify({ esportato: new Date().toISOString(), movimenti, scadenze, interventi, impostazioni: state.imp }, null, 2), 'application/json');
     } catch (e) { errore(e); }
+  },
+  demoStorico() {
+    if (!sviluppo() && !state.user?.local) return;
+    const km = kmAttuali() || 96000, avuti = veicolo().promemoria || [];
+    storicoDemo(km);
+    // Si completa il veicolo solo dove manca qualcosa.
+    const promemoria = [...avuti, ...[['Tagliando', 15000], ['Gomme', 60000], ['Freni anteriori', 40000]]
+      .filter(([nome]) => !avuti.some((p) => man.stessoLavoro(p.nome, nome))).map(([nome, ogni]) => ({ nome, ogni, ultimo: 0 }))];
+    salvaVeicolo({ modello: veicolo().modello || 'Toyota Corolla', km, kmData: veicolo().kmData || oggi(), promemoria });
+    state.tab = 'veicolo'; render(); window.scrollTo(0, 0);
+    toast('Storico di manutenzione caricato');
   },
   demo() { datiDemo(); state.tab = 'riepilogo'; render(); toast('Dati di esempio caricati'); },
   svuota() {

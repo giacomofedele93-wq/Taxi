@@ -78,7 +78,7 @@ Ogni account ha i propri dati, separati da quelli degli altri (`users/{uid}/…`
 
 ### Account di sviluppo
 
-Un account il cui UID è anche in `UID_SVILUPPO` (`js/app.js`) vede in **Altro** la scheda **Sviluppo**, con i comandi per caricare dati di esempio e per cancellare tutti i dati di quell'account. Serve a provare l'app con dati finti senza toccare quelli reali.
+Un account il cui UID è anche in `UID_SVILUPPO` (`js/app.js`) vede in **Altro** la scheda **Sviluppo**, con i comandi per caricare dati di esempio o solo uno storico di manutenzione finto, e per cancellare tutti i dati di quell'account. Serve a provare l'app con dati finti senza toccare quelli reali.
 
 ## Installarla sul telefono
 
