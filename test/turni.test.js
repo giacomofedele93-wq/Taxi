@@ -259,3 +259,24 @@ test('proposte di cambio: quando non si può accettare', () => {
   assert.match(turni.motivoNoCambio({ ...c, cerca: diverso }, lui, 'B'), /Cerca il T/);
   assert.equal(turni.motivoNoCambio({ ...c, cerca: altroT }, lui, 'B'), '');
 });
+
+test('scadenza: dopo turno fisso o esenzione si torna ai turni del gruppo', () => {
+  const scade = '2027-05-06', gruppo = 16, licenza = 3456;
+  const ordinario = { tipo: 'ordinario', gruppo, licenza };
+  for (const tipo of ['mattina', 'pomeriggio', 'intermedio', 'seminotte', 'notte']) {
+    const fisso = { tipo, gruppo, licenza }, p = { ...fisso, scade };
+    for (const data of giorni) assert.deepEqual(turni.turnoDel(data, p), turni.turnoDel(data, data <= scade ? fisso : ordinario), `${tipo} ${data}`);
+    // Senza gruppo non si sa a quali turni tornare: resta il turno impostato.
+    const senza = { tipo, licenza, gruppo: 0 };
+    assert.deepEqual(turni.turnoDel('2027-06-01', { ...senza, scade }), turni.turnoDel('2027-06-01', senza));
+  }
+  // Al turno ordinario la scadenza non cambia niente.
+  assert.deepEqual(turni.turnoDel('2027-06-01', { ...ordinario, scade }), turni.turnoDel('2027-06-01', ordinario));
+});
+
+test('scadenza: le proposte di cambio usano il turno del gruppo', () => {
+  const p = { tipo: 'mattina', gruppo: 16, licenza: 3456, scade: '2027-05-06' };
+  const sabato = giorni.find((g) => g > p.scade && turni.sabatoDi(g) === g && turni.turnoGruppo(g, 16) >= 3);
+  const c = { da: 'altro', stato: 'aperta', sabato, cerca: turni.turnoGruppo(sabato, 16), daTurno: 1 };
+  assert.equal(turni.motivoNoCambio(c, p, 'io'), '');
+});

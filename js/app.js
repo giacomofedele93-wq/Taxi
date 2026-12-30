@@ -275,14 +275,16 @@ function rigaScadTurno() {
   return `<li class="scad">
     <button class="scad-corpo" data-a="tab" data-t="altro">
       <span class="scad-titolo">Scadenza del mio turno</span>
-      <span class="scad-info">${dataBreve(data)} · ${esc(turni.TIPI.find(([id]) => id === state.imp.turno.tipo)?.[1] || '')}</span>
+      <span class="scad-info">${dataBreve(data)} · ${esc(turni.TIPI.find(([id]) => id === state.imp.turno.tipo)?.[1] || '')}${turni.tornaAlGruppo(state.imp.turno) ? ` · poi turni del gruppo ${pad(state.imp.turno.gruppo)}` : ''}</span>
     </button>
     ${badgeScadenza({ data })}
   </li>`;
 }
-// Avviso per i giorni dopo la scadenza: il turno si calcola ancora con il profilo impostato.
-const notaScadTurno = (data) => (scadeTurno() && data > scadeTurno()
-  ? `<p class="nota"><b>Turno valido fino al ${dataBreve(scadeTurno())}:</b> quello mostrato potrebbe non valere più. Aggiornalo in <b>Altro → Il mio turno</b>.</p>` : '');
+// Avviso per i giorni dopo la scadenza: si torna ai turni del gruppo; se il gruppo manca il turno resta quello impostato.
+const notaScadTurno = (data) => (!scadeTurno() || data <= scadeTurno() ? ''
+  : turni.tornaAlGruppo(state.imp.turno)
+    ? `<p class="nota"><b>Dal ${dataBreve(turni.piuGiorni(scadeTurno(), 1))} torni ai turni del gruppo ${pad(state.imp.turno.gruppo)}.</b> Se hai rinnovato, aggiorna la data in <b>Altro → Il mio turno</b>.</p>`
+    : `<p class="nota"><b>Turno valido fino al ${dataBreve(scadeTurno())}:</b> quello mostrato potrebbe non valere più. Aggiornalo in <b>Altro → Il mio turno</b>${state.imp.turno.tipo === 'ordinario' ? '' : ' indicando il gruppo a cui torni'}.</p>`);
 
 // Riquadro del turno di un giorno, per la schermata principale.
 function cardTurno(data) {
@@ -444,7 +446,8 @@ function calendarioTurni() {
 }
 // Il turno del giorno scelto nel calendario, sotto la griglia.
 function giornoScelto(p) {
-  const t = turni.turnoDel(giornoTurni(), p), tipo = turni.TIPI.find(([id]) => id === p.tipo)?.[1] || '';
+  const t = turni.turnoDel(giornoTurni(), p), vale = turni.profiloDel(giornoTurni(), p).tipo;
+  const tipo = turni.TIPI.find(([id]) => id === vale)?.[1] || '';
   return `<div class="cal-scelto">
       <p class="cal-data">${t.data === oggi() ? 'Oggi · ' : ''}${giornoLungo(t.data)}</p>
       <p class="turno-grande${t.riposo ? ' rosso' : ''}">${t.riposo ? 'Riposo' : t.orario}</p>
@@ -454,7 +457,7 @@ function giornoScelto(p) {
       ${t.dopoNotte ? '<p class="nota"><b>T5 dopo la sostituzione:</b> la settimana scorsa hai fatto notte o seminotte al posto di un collega, quindi questa settimana fai il pomeriggio T5. Serve la fustella T5.</p>' : ''}
       ${t.nota ? `<p class="nota">${esc(t.nota)}</p>` : ''}
       ${t.riduzione ? '<p class="nota">In questo giorno c\'è una riduzione organico e riposa una parte delle licenze: inserisci il numero di licenza in <b>Altro → Il mio turno</b> per sapere se tocca a te.</p>' : ''}
-      <p class="nota">${esc(tipo)}${p.tipo === 'ordinario' ? `, gruppo ${pad(p.gruppo)}` : ''}${p.licenza ? `, licenza ${p.mu ? 'MU ' : ''}${p.licenza}` : ''}. Orari senza la flessibilità (1 ora prima e 1 ora dopo).</p>
+      <p class="nota">${esc(tipo)}${vale === 'ordinario' ? `, gruppo ${pad(p.gruppo)}` : ''}${p.licenza ? `, licenza ${p.mu ? 'MU ' : ''}${p.licenza}` : ''}. Orari senza la flessibilità (1 ora prima e 1 ora dopo).</p>
     </div>`;
 }
 
@@ -1059,11 +1062,11 @@ function vistaAltro() {
         <div class="griglia-turno">
           <label class="campo largo">Tipo di turno
             <select name="tipo"><option value="">Non impostato</option>${turni.TIPI.map(([id, nome]) => `<option value="${id}"${state.imp.turno?.tipo === id ? ' selected' : ''}>${esc(nome)}</option>`).join('')}</select></label>
-          <label class="campo">Gruppo <small>(turno ordinario)</small>
+          <label class="campo">Gruppo <small>(a rotazione)</small>
             <select name="gruppo"><option value="">–</option>${Array.from({ length: 20 }, (_, i) => `<option value="${i + 1}"${state.imp.turno?.gruppo === i + 1 ? ' selected' : ''}>${pad(i + 1)}</option>`).join('')}</select></label>
           <label class="campo">Numero di licenza
             <input name="licenza" type="text" inputmode="numeric" placeholder="es. 3456" value="${state.imp.turno?.licenza || ''}"></label>
-          <label class="campo largo">Valido fino al <small>(facoltativo, per esenzioni e turni fissi)</small>
+          <label class="campo largo">Valido fino al <small>(per esenzioni e turni fissi: dopo torni ai turni del gruppo)</small>
             <input name="scade" type="date" value="${esc(state.imp.turno?.scade || '')}"></label>
           <label class="spunta largo"><input name="mu" type="checkbox"${state.imp.turno?.mu ? ' checked' : ''}> Licenza MU</label>
         </div>
@@ -1363,6 +1366,7 @@ const FORM = {
     if (testo && !(Number.isInteger(licenza) && licenza > 0)) { toast('Numero di licenza non valido'); f.licenza.focus(); return; }
     if (tipo === 'ordinario' && !gruppo) { toast('Scegli il gruppo'); f.gruppo.focus(); return; }
     if ((tipo === 'mattina' || tipo === 'pomeriggio') && !licenza) { toast('Per il turno fisso serve il numero di licenza (pari o dispari)'); f.licenza.focus(); return; }
+    if (tipo && tipo !== 'ordinario' && f.scade.value && !gruppo) { toast('Scegli il gruppo a cui torni dopo la scadenza'); f.gruppo.focus(); return; }
     store.set('impostazioni', 'main', { turno: { tipo, gruppo, licenza, mu: f.mu.checked, scade: tipo ? f.scade.value : '' } }).catch(errore);
     toast(tipo ? 'Turno salvato' : 'Turno rimosso');
   },

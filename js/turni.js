@@ -38,6 +38,11 @@ export function profiloCompleto(p) {
   return true;
 }
 
+// Turno fisso o esenzione con una scadenza (p.scade, ultimo giorno in cui vale) e il gruppo a cui si torna dopo?
+export const tornaAlGruppo = (p) => !!p?.tipo && p.tipo !== 'ordinario' && !!p.scade && p.gruppo >= 1 && p.gruppo <= 20;
+// Il profilo che vale in un giorno: dopo la scadenza di turno fisso o esenzione si fanno i turni del proprio gruppo.
+export const profiloDel = (data, p) => (tornaAlGruppo(p) && data > p.scade ? { ...p, tipo: 'ordinario' } : p);
+
 // Sabato della settimana (sabato-venerdì) che contiene il giorno.
 export function sabatoDi(data) {
   return piuGiorni(data, -((daYmd(data).getDay() + 1) % 7));
@@ -63,7 +68,8 @@ export function turnoGruppo(data, gruppo) {
   return data >= INIZIO && data <= FINE && gruppo >= 1 && gruppo <= 20 ? Number(rigaDel(data)[gruppo - 1]) : 0;
 }
 
-// Turno di un giorno per il profilo { tipo, gruppo, licenza, mu, scambi }.
+// Turno di un giorno per il profilo { tipo, gruppo, licenza, mu, scade, scambi }.
+// Dopo la scadenza di un turno fisso o di un'esenzione vale la rotazione del gruppo (vedi profiloDel).
 // scambi: cambi turno settimanali con un collega, [{ sabato, turno, licenza, nota }], uno per settimana (sabato-venerdì).
 // Restituisce null fuori dal periodo del prospetto o con profilo incompleto, altrimenti
 // { data, turno, nome, orario, riposo, riduzione, nota, tabella, scambio, dopoNotte }:
@@ -74,7 +80,7 @@ export function turnoGruppo(data, gruppo) {
 export function turnoDel(data, p) {
   if (!profiloCompleto(p) || data < INIZIO || data > FINE) return null;
   const riga = rigaDel(data);
-  const tabella = turnoTabella(riga, p);
+  const tabella = turnoTabella(riga, profiloDel(data, p));
   const sab = sabatoDi(data), scambi = p.scambi || [];
   const scambio = scambi.find((x) => x.sabato === sab && x.turno >= 1 && x.turno <= 7) || null;
   // Chi ha fatto notte o seminotte in sostituzione, la settimana dopo fa il T5 se in tabella ha T1, T2 o T3
