@@ -33,7 +33,7 @@ export async function init(onUser) {
   fb = { auth, db, A, F };
   A.onAuthStateChanged(auth, (u) => {
     uid = u ? u.uid : null;
-    onUser(u ? { uid: u.uid, email: u.email, name: u.displayName } : null);
+    onUser(u ? { uid: u.uid, email: u.email, name: u.displayName, verificata: u.emailVerified } : null);
   });
 }
 
@@ -41,6 +41,8 @@ export async function init(onUser) {
 export const signInGoogle = () => fb.A.signInWithPopup(fb.auth, new fb.A.GoogleAuthProvider());
 export const signInEmail = (email, pw) => fb.A.signInWithEmailAndPassword(fb.auth, email, pw);
 export const resetPassword = (email) => fb.A.sendPasswordResetEmail(fb.auth, email);
+// Email di conferma dell'indirizzo, per chi entra con email e password.
+export const inviaVerifica = () => fb.A.sendEmailVerification(fb.auth.currentUser);
 export const signOut = () => (fb ? fb.A.signOut(fb.auth) : Promise.resolve());
 
 /* ---------- Backend locale ---------- */
@@ -152,6 +154,11 @@ export const comune = {
   add(coll, data) {
     if (!fb) { lsWrite(coll, [...lsRead(coll), { id: newId(), ...data, creato: Date.now() }]); return Promise.resolve(); }
     return fb.F.addDoc(colCom(coll), { ...data, creato: fb.F.serverTimestamp() });
+  },
+  // Crea o aggiorna un documento con id scelto da chi chiama.
+  set(coll, id, data) {
+    if (!fb) { lsWrite(coll, [...lsRead(coll).filter((x) => x.id !== id), { id, ...data }]); return Promise.resolve(); }
+    return fb.F.setDoc(refCom(coll, id), data, { merge: true });
   },
   update(coll, id, data) {
     if (!fb) { lsWrite(coll, lsRead(coll).map((x) => (x.id === id ? { ...x, ...data } : x))); return Promise.resolve(); }

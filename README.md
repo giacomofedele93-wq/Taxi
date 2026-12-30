@@ -70,11 +70,12 @@ L'app non permette di creare nuovi account dalla schermata di accesso. Per blocc
 
 Ogni account ha i propri dati, separati da quelli degli altri (`users/{uid}/…`): chi entra per la prima volta parte da zero.
 
-1. **Authentication → Utenti → Aggiungi utente**: inserisci email e una password provvisoria della persona.
-2. Copia il suo **UID utente** dalla lista.
-3. In `firestore.rules` aggiungi l'UID alla lista di `autorizzato()`, separato da una virgola.
-4. **Firestore → Regole**: incolla il file aggiornato e **Pubblica**.
-5. La persona entra con email e password; con **Password dimenticata?** può sceglierne una sua.
+Il proprietario (`UID_PROPRIETARIO` in `js/app.js`, lo stesso di `proprietario()` in `firestore.rules`) apre **Altro → Utenti autorizzati**, scrive l'email della persona e tocca **Autorizza**. L'elenco sta in Firestore (collezione `autorizzati`), non nel codice: le regole non vanno ripubblicate.
+
+- **Con Google**: la persona entra con quell'indirizzo. Se la registrazione è disattivata (passo 1 qui sopra) il suo account va prima creato in **Authentication → Utenti → Aggiungi utente**; in alternativa si riattiva la registrazione: chi non è autorizzato non può comunque leggere né scrivere dati.
+- **Con email e password**: crea l'account in **Authentication → Utenti → Aggiungi utente**. Al primo accesso l'app invia un'email di conferma: aperto il link, la persona accede di nuovo.
+
+In alternativa si può ancora aggiungere l'UID alla lista `inElenco()` di `firestore.rules` e ripubblicare le regole.
 
 ### Account di sviluppo
 

@@ -24,6 +24,8 @@ const METODI_INCASSI = ['Contanti', 'POS / carta', 'itTaxi', 'Voucher', 'Uber', 
 // Account di sviluppo: vedono i comandi per caricare e cancellare dati finti.
 // Devono comparire anche nella lista di firestore.rules.
 const UID_SVILUPPO = ['kUV38OAl97fKsX176zpc78RkFI93'];
+// Account che gestisce gli utenti autorizzati: lo stesso di proprietario() in firestore.rules.
+const UID_PROPRIETARIO = 'pO1lxTf0hIgxfIJGfZEPRisbcJk1';
 const TIPI_SCADENZA = [
   'Assicurazione RC', 'Bollo auto', 'Revisione', 'Verifica tassametro', 'Tagliando',
   'Rinnovo patente / KB', 'Rata auto', 'Contributi INPS', 'F24 / tasse', 'Quota radiotaxi',
@@ -67,17 +69,31 @@ function toast(msg) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove('visibile'), 2600);
 }
+let uscita = false; // uscita dall'account già in corso: ogni ascolto rifiutato chiama errore()
 const errore = (e) => {
   console.error(e);
   if (e?.code === 'permission-denied' && !state.user?.local) {
     // Le regole di Firestore ammettono solo gli account autorizzati.
     state.msgLogin = `L'account ${state.user?.email || ''} non è autorizzato a usare l'app. UID: ${state.user?.uid}`;
-    store.signOut();
+    // Chi entra con email e password deve confermare l'indirizzo prima che l'autorizzazione valga.
+    const { user } = state;
+    if (user && !user.verificata && !uscita) {
+      uscita = true;
+      store.inviaVerifica()
+        .then(() => { state.msgLogin = `Ti abbiamo inviato una email a ${user.email}: apri il link per confermare l'indirizzo e poi accedi di nuovo. Se non basta, l'account non è ancora autorizzato (UID: ${user.uid}).`; })
+        .catch(console.error)
+        .finally(() => store.signOut().finally(() => { uscita = false; }));
+    } else if (!uscita) store.signOut();
     return;
   }
   toast('Errore: ' + (e?.message || e));
 };
 
+// Errori sull'elenco degli utenti autorizzati: di solito mancano le regole aggiornate.
+const erroreUtenti = (e) => {
+  console.error(e);
+  if (e?.code === 'permission-denied') { state.utentiErr = true; render(); } else toast('Errore: ' + (e?.message || e));
+};
 // Errori sulle proposte di cambio turno: non fanno uscire dall'account (può essere una proposta già presa da un altro).
 const erroreCambi = (e) => {
   console.error(e);
@@ -126,6 +142,8 @@ const state = {
   moduloTurni: '',
   // Registro di manutenzione: tutti gli anni; filtro per lavoro ed elenco completo o solo gli ultimi.
   interventi: [], filtroLavoro: '', registroTutto: false,
+  // Email autorizzate (solo per il proprietario); utentiErr: le regole di Firestore non le prevedono ancora.
+  utenti: [], utentiErr: false,
   mov: [], scad: [], imp: {}, cambi: [], cambiErr: false, filtro: 'tutti', filtroMetodo: '', msgLogin: '',
 };
 let unsubMov = null;
@@ -149,12 +167,14 @@ function ascoltaTutto() {
       (l) => { state.cambi = l; state.cambiErr = false; render(); },
       (e) => { console.error(e); state.cambi = []; state.cambiErr = true; render(); }),
   ];
+  if (proprietario()) unsubAltri.push(store.comune.subscribe('autorizzati', null, (l) => { state.utenti = l; state.utentiErr = false; render(); }, erroreUtenti));
 }
 
 function smettiDiAscoltare() {
   unsubMov?.(); unsubMov = null;
   unsubAltri.forEach((u) => u());
   unsubAltri = [];
+  state.utenti = []; state.utentiErr = false;
   state.mov = []; state.scad = []; state.interventi = []; state.filtroLavoro = ''; state.registroTutto = false; state.imp = {}; state.cambi = []; state.cambiErr = false;
 }
 
@@ -1137,6 +1157,7 @@ function vistaAltro() {
       <button class="btn" data-a="demoStorico">Carica storico manutenzione</button>
       <button class="btn pericolo" data-a="svuota">Cancella dati locali</button>
     </section>` : ''}
+    ${proprietario() ? cardUtenti() : ''}
     ${sviluppo() ? `<section class="card">
       <h2>Sviluppo</h2>
       <p class="nota">Account di sviluppo: i dati qui sono finti e separati da quelli degli altri account.</p>
@@ -1144,6 +1165,31 @@ function vistaAltro() {
       <button class="btn" data-a="demoStorico">Carica storico manutenzione</button>
       <button class="btn pericolo" data-a="svuotaSviluppo">Cancella tutti i dati di questo account</button>
     </section>` : ''}`;
+}
+
+// Solo per il proprietario: chi può usare l'app, per email.
+function cardUtenti() {
+  const testa = '<h2>Utenti autorizzati</h2>';
+  if (state.utentiErr) return `<section class="card">${testa}<p class="nota">Non ancora disponibile: pubblica su Firebase le regole aggiornate (<b>firestore.rules</b>), poi riapri l'app.</p></section>`;
+  const lista = [...state.utenti].sort((a, b) => a.id.localeCompare(b.id));
+  return `<section class="card">
+      ${testa}
+      <p class="nota">Aggiungi l'email con cui la persona accede con Google. Ognuno vede solo i propri dati.</p>
+      ${lista.length ? `<ul class="lista-scad">${lista.map((u) => `<li class="scad">
+        <span class="scad-corpo"><span class="scad-titolo">${esc(u.nome || u.id)}</span>${u.nome ? `<span class="scad-info">${esc(u.id)}</span>` : ''}</span>
+        <button class="btn mini pericolo" data-a="utenteTogli" data-id="${esc(u.id)}" aria-label="Togli ${esc(u.id)}">Togli</button>
+      </li>`).join('')}</ul>` : '<p class="vuoto">Nessuna email aggiunta.</p>'}
+      <form id="formUtente" class="sotto">
+        <div class="griglia-turno">
+          <label class="campo largo">Email
+            <input name="email" type="email" maxlength="120" autocomplete="off" autocapitalize="none" placeholder="es. nome@gmail.com"></label>
+          <label class="campo largo">Nome <small>(facoltativo)</small>
+            <input name="nome" type="text" maxlength="40" autocomplete="off"></label>
+        </div>
+        <button class="btn primario" type="submit">Autorizza</button>
+      </form>
+      <p class="nota sopra">Gli account autorizzati in passato con il codice UID restano validi e non compaiono in questo elenco.</p>
+    </section>`;
 }
 
 function vistaLogin() {
@@ -1395,6 +1441,12 @@ const FORM = {
     toast('Scadenza salvata');
   },
 
+  formUtente(f) {
+    const email = f.email.value.trim().toLowerCase(), nome = f.nome.value.trim();
+    if (!/^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(email)) { toast('Email non valida'); f.email.focus(); return; }
+    if (state.utenti.some((u) => u.id === email)) { toast('Questa email è già autorizzata'); return; }
+    store.comune.set('autorizzati', email, { nome, aggiunto: oggi() }).then(() => toast('Utente autorizzato')).catch(erroreUtenti);
+  },
   formObiettivo(f) {
     const v = f.obiettivo.value.trim() ? parseImporto(f.obiettivo.value) : 0;
     if (Number.isNaN(v) || v < 0) { toast('Importo non valido'); return; }
@@ -1513,6 +1565,7 @@ const erroreAuth = (e) => {
   if (el) { el.textContent = state.msgLogin; el.hidden = false; }
 };
 
+const proprietario = () => state.user?.uid === UID_PROPRIETARIO;
 const sviluppo = () => !!state.user && UID_SVILUPPO.includes(state.user.uid);
 
 // Storico finto di manutenzione, due anni fino a oggi: [mesi fa, lavori, officina, note, costo, pagamento].
@@ -1704,6 +1757,11 @@ const AZIONI = {
     if (i.movId) store.remove('movimenti', i.movId).catch(errore);
     store.remove('interventi', i.id).catch(errore);
     chiudiDialoghi(); toast('Intervento eliminato');
+  },
+  utenteTogli(el) {
+    const u = state.utenti.find((x) => x.id === el.dataset.id);
+    if (!u || !confirm(`Togliere l'accesso a ${u.id}? I suoi dati non vengono cancellati.`)) return;
+    store.comune.remove('autorizzati', u.id).then(() => toast('Accesso tolto')).catch(erroreUtenti);
   },
   registroTutto() { state.registroTutto = !state.registroTutto; render(); },
   // "Fatto" su un promemoria: si registra l'intervento, e il promemoria riparte dai suoi km.
