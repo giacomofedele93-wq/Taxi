@@ -266,6 +266,22 @@ function rigaEvento(e) {
 // Promemoria dai turni per le scadenze: riposi e cambi turno che iniziano entro 7 giorni (o già in corso).
 const promemoriaTurni = () => turni.eventi(profiloTurno(), oggi(), 8).filter((e) => giorniA(e.dal || e.data) <= 7);
 
+// Scadenza del proprio turno (esenzione, turno fisso…): ultimo giorno in cui vale, facoltativa ('' = nessuna).
+const scadeTurno = () => (state.imp.turno?.tipo && state.imp.turno.scade) || '';
+function rigaScadTurno() {
+  const data = scadeTurno();
+  return `<li class="scad">
+    <button class="scad-corpo" data-a="tab" data-t="altro">
+      <span class="scad-titolo">Scadenza del mio turno</span>
+      <span class="scad-info">${dataBreve(data)} · ${esc(turni.TIPI.find(([id]) => id === state.imp.turno.tipo)?.[1] || '')}</span>
+    </button>
+    ${badgeScadenza({ data })}
+  </li>`;
+}
+// Avviso per i giorni dopo la scadenza: il turno si calcola ancora con il profilo impostato.
+const notaScadTurno = (data) => (scadeTurno() && data > scadeTurno()
+  ? `<p class="nota"><b>Turno valido fino al ${dataBreve(scadeTurno())}:</b> quello mostrato potrebbe non valere più. Aggiornalo in <b>Altro → Il mio turno</b>.</p>` : '');
+
 // Riquadro del turno di un giorno, per la schermata principale.
 function cardTurno(data) {
   const p = profiloTurno();
@@ -277,6 +293,7 @@ function cardTurno(data) {
       <p class="turno-grande${t.riposo ? ' rosso' : ''}">${t.riposo ? 'Riposo' : t.orario}</p>
       <p class="nota">${t.riposo ? `Licenza non in servizio (riduzione organico). Il tuo turno sarebbe T${t.turno} ${t.nome}, ${t.orario}.`
         : `Turno ${t.turno} · ${t.nome} · più 1 ora di flessibilità prima e dopo`}</p>
+      ${notaScadTurno(data)}
       ${t.scambio ? `<p class="nota">Scambio di turno${t.scambio.licenza ? ` con la licenza ${t.scambio.licenza}` : ''}: in tabella avresti T${t.tabella} ${turni.NOME_TURNO[t.tabella]}.</p>` : ''}
       ${t.dopoNotte ? `<p class="nota">T5 perché la settimana scorsa hai fatto notte o seminotte in sostituzione (in tabella avresti T${t.tabella}).</p>` : ''}
       ${t.riduzione ? '<p class="nota">In questo giorno c\'è una riduzione organico: inserisci il numero di licenza in <b>Altro → Il mio turno</b> per sapere se riposi.</p>' : ''}
@@ -421,6 +438,7 @@ function giornoScelto(p) {
       <p class="cal-data">${t.data === oggi() ? 'Oggi · ' : ''}${giornoLungo(t.data)}</p>
       <p class="turno-grande${t.riposo ? ' rosso' : ''}">${t.riposo ? 'Riposo' : t.orario}</p>
       <p class="nota">${t.riposo ? `Licenza non in servizio (riduzione organico). Il tuo turno sarebbe T${t.turno} ${t.nome}, ${t.orario}.` : `Turno ${t.turno} · ${t.nome}`}</p>
+      ${notaScadTurno(t.data)}
       ${t.scambio ? `<p class="nota"><b>Scambio di turno</b>${t.scambio.licenza ? ` con la licenza ${t.scambio.licenza}` : ''} per tutta la settimana ${etichettaSett(settimanaTurni())}: in tabella avresti T${t.tabella} ${turni.NOME_TURNO[t.tabella]}. Esponi la fustella T${t.turno} e comunica il cambio ad ADR.</p>` : ''}
       ${t.dopoNotte ? '<p class="nota"><b>T5 dopo la sostituzione:</b> la settimana scorsa hai fatto notte o seminotte al posto di un collega, quindi questa settimana fai il pomeriggio T5. Serve la fustella T5.</p>' : ''}
       ${t.nota ? `<p class="nota">${esc(t.nota)}</p>` : ''}
@@ -632,7 +650,8 @@ function vistaRiepilogo() {
     </section>` : '';
 
   const prossime = scadenzeAperte().filter((s) => giorniA(s.data) <= 30).slice(0, 4);
-  const daiTurni = promemoriaTurni();
+  const daiTurni = promemoriaTurni().map(rigaEvento);
+  if (scadeTurno() && giorniA(scadeTurno()) <= 30) daiTurni.unshift(rigaScadTurno());
 
   return `
     ${scelta}
@@ -646,7 +665,7 @@ function vistaRiepilogo() {
       <div class="kpi-box"><span>Spese</span><strong class="rosso">${fmt(tSp)}</strong>${tComm ? `<small>di cui commissioni e fissi ${fmt(tComm)}</small>` : ''}</div>
     </section>
     ${v === 'giorno' ? cardTurno(state.giorno) + avvisoCambi() : ''}
-    ${prossime.length || daiTurni.length || promemoriaKmVicini().length ? `<section class="card"><h2>Scadenze in arrivo</h2><ul class="lista-scad">${daiTurni.map(rigaEvento).join('')}${promemoriaKmVicini().map((p) => rigaPromemoriaKm(p)).join('')}${prossime.map(rigaScadenza).join('')}</ul></section>` : ''}
+    ${prossime.length || daiTurni.length || promemoriaKmVicini().length ? `<section class="card"><h2>Scadenze in arrivo</h2><ul class="lista-scad">${daiTurni.join('')}${promemoriaKmVicini().map((p) => rigaPromemoriaKm(p)).join('')}${prossime.map(rigaScadenza).join('')}</ul></section>` : ''}
     ${obiettivo}
     ${mov.length ? `
     ${v === 'giorno' ? `<section class="card giorno">
@@ -866,9 +885,10 @@ function vistaVeicolo() {
 function vistaScadenze() {
   const aperte = scadenzeAperte();
   const fatte = state.scad.filter((s) => s.fatta).sort((a, b) => b.data.localeCompare(a.data));
-  const daiTurni = promemoriaTurni();
+  const daiTurni = promemoriaTurni().map(rigaEvento);
+  if (scadeTurno()) daiTurni.unshift(rigaScadTurno());
   return `
-    ${daiTurni.length ? `<section class="card"><h2>Dai turni</h2><ul class="lista-scad">${daiTurni.map(rigaEvento).join('')}</ul></section>` : ''}
+    ${daiTurni.length ? `<section class="card"><h2>Dai turni</h2><ul class="lista-scad">${daiTurni.join('')}</ul></section>` : ''}
     ${promemoriaKmVicini().length ? `<section class="card"><h2>Dal veicolo</h2><ul class="lista-scad">${promemoriaKmVicini().map((p) => rigaPromemoriaKm(p)).join('')}</ul></section>` : ''}
     <section class="card">
       <h2><span>Da fare</span><button class="btn mini primario" data-a="nuovaScad">+ Aggiungi</button></h2>
@@ -1032,6 +1052,8 @@ function vistaAltro() {
             <select name="gruppo"><option value="">–</option>${Array.from({ length: 20 }, (_, i) => `<option value="${i + 1}"${state.imp.turno?.gruppo === i + 1 ? ' selected' : ''}>${pad(i + 1)}</option>`).join('')}</select></label>
           <label class="campo">Numero di licenza
             <input name="licenza" type="text" inputmode="numeric" placeholder="es. 3456" value="${state.imp.turno?.licenza || ''}"></label>
+          <label class="campo largo">Valido fino al <small>(facoltativo, per esenzioni e turni fissi)</small>
+            <input name="scade" type="date" value="${esc(state.imp.turno?.scade || '')}"></label>
           <label class="spunta largo"><input name="mu" type="checkbox"${state.imp.turno?.mu ? ' checked' : ''}> Licenza MU</label>
         </div>
         <button class="btn primario" type="submit">Salva turno</button>
@@ -1324,7 +1346,7 @@ const FORM = {
     if (testo && !(Number.isInteger(licenza) && licenza > 0)) { toast('Numero di licenza non valido'); f.licenza.focus(); return; }
     if (tipo === 'ordinario' && !gruppo) { toast('Scegli il gruppo'); f.gruppo.focus(); return; }
     if ((tipo === 'mattina' || tipo === 'pomeriggio') && !licenza) { toast('Per il turno fisso serve il numero di licenza (pari o dispari)'); f.licenza.focus(); return; }
-    store.set('impostazioni', 'main', { turno: { tipo, gruppo, licenza, mu: f.mu.checked } }).catch(errore);
+    store.set('impostazioni', 'main', { turno: { tipo, gruppo, licenza, mu: f.mu.checked, scade: tipo ? f.scade.value : '' } }).catch(errore);
     toast(tipo ? 'Turno salvato' : 'Turno rimosso');
   },
 
