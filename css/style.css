@@ -288,6 +288,7 @@ dialog h2 { font-size: 1.15rem; margin: 0; }
 form.sotto { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--bordo); }
 .card .kpi-box { background: var(--sfondo); }
 .nota.sopra, .barre + .nota { margin-top: 14px; }
+.btn.sopra { margin-top: 14px; }
 .card > .btn { margin-top: 12px; }
 .lista-scad span.scad-corpo { cursor: default; }
 
@@ -358,6 +359,7 @@ dialog .azioni { position: sticky; bottom: 0; margin: 0 -20px -20px; padding: 12
 .cal-legenda { margin: 0; padding: 8px 6px 0; border-top: 1px solid var(--bordo); font-size: .72rem; color: var(--tenue); line-height: 1.9; }
 .cal-p { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin: 0 3px 0 6px; background: var(--cal-c); }
 .cal-p:first-child { margin-left: 0; }
+.cal-voce { display: inline-block; white-space: nowrap; margin-right: 6px; } /* il colore non si stacca dal nome andando a capo */
 .cal-scelto { margin: 12px 6px 0; padding-top: 12px; border-top: 1px solid var(--bordo); }
 .cal-scelto .nota:last-child { margin-bottom: 0; }
 .cal-data { margin: 0; font-weight: 700; }

@@ -122,6 +122,8 @@ const state = {
   bozzaMetodo: null,
   // Turni: giorno scelto nel calendario (vuoto = oggi) e regola aperta.
   giornoTurni: '', regolaAperta: -1, condividi: '',
+  // Turni: modulo aperto ('cambio' = proposta ai colleghi, 'scambio' = scambio già concordato, '' = nessuno).
+  moduloTurni: '',
   mov: [], scad: [], imp: {}, cambi: [], cambiErr: false, filtro: 'tutti', filtroMetodo: '', msgLogin: '',
 };
 let unsubMov = null;
@@ -312,7 +314,8 @@ function cardScambi(p, sabMostrato) {
   const scelta = settimane.includes(sabMostrato) ? sabMostrato : settimane[0];
   const senza = { ...p, scambi: [] };
   return `<section class="card">
-      <h2>Scambi segnati a mano</h2>
+      <h2>Scambi già concordati</h2>
+      <p class="nota">Per uno scambio deciso a voce, con un collega che non usa l'app.</p>
       ${lista.length ? `<ul class="lista-scad">${lista.map((x) => {
         const mio = turni.turnoDel(x.sabato, senza);
         return `<li class="scad">
@@ -324,7 +327,7 @@ function cardScambi(p, sabMostrato) {
         </li>`;
       }).join('')}</ul>` : '<p class="vuoto">Nessuno scambio in programma.</p>'}
       ${passati ? `<p class="nota">${passati} ${passati === 1 ? 'scambio passato' : 'scambi passati'} non ${passati === 1 ? 'mostrato' : 'mostrati'}.</p>` : ''}
-      ${settimane.length ? `<form id="formScambio" class="sotto">
+      ${!settimane.length ? '' : state.moduloTurni !== 'scambio' ? '<button class="btn sopra" data-a="moduloTurni" data-m="scambio">Segna uno scambio</button>' : `<form id="formScambio" class="sotto">
         <div class="griglia-turno">
           <label class="campo largo">Settimana (da sabato a venerdì)
             <select name="sabato">${settimane.map((s) => `<option value="${s}"${s === scelta ? ' selected' : ''}>${etichettaSett(s)}</option>`).join('')}</select></label>
@@ -338,15 +341,18 @@ function cardScambi(p, sabMostrato) {
             <input name="nota" type="text" maxlength="40" placeholder="es. Mario"></label>
         </div>
         <p class="nota" id="infoScambio">${infoScambio(p, scelta)}</p>
-        <button class="btn primario" type="submit">Aggiungi scambio</button>
+        <div class="bottoni">
+          <button class="btn primario" type="submit">Aggiungi scambio</button>
+          <button class="btn" type="button" data-a="moduloTurni" data-m="scambio">Annulla</button>
+        </div>
       </form>
-      <p class="nota sopra">Lo scambio dura 7 giorni, dal sabato al venerdì. Per i riposi vale sempre la tua licenza. Ricorda la fustella del turno che fai e di comunicare il cambio ad ADR.</p>` : ''}
+      <p class="nota sopra">Lo scambio dura 7 giorni, dal sabato al venerdì. Per i riposi vale sempre la tua licenza. Ricorda la fustella del turno che fai e di comunicare il cambio ad ADR.</p>`}
     </section>`;
 }
 // Cambi turno tra gli utenti dell'app: chi vuole propone la settimana che cede, un collega la accetta
 // e lo scambio compare nel calendario di tutti e due.
 function cardCambi(p, sabMostrato) {
-  if (state.cambiErr) return `<section class="card"><h2>Cambi turno con i colleghi</h2>
+  if (state.cambiErr) return `<section class="card"><h2>Cambi con i colleghi</h2>
     <p class="nota">Non disponibili su questo account: vanno pubblicate le regole di Firestore aggiornate.</p></section>`;
   const io = state.user?.uid, questo = turni.sabatoDi(oggi());
   const attuali = state.cambi.filter((c) => c.sabato >= questo).sort((a, b) => a.sabato.localeCompare(b.sabato));
@@ -361,7 +367,8 @@ function cardCambi(p, sabMostrato) {
   const scelta = settimane.includes(sabMostrato) ? sabMostrato : settimane[0];
   const pronto = !!p.licenza;
   return `<section class="card">
-      <h2>Cambi turno con i colleghi</h2>
+      <h2>Cambi con i colleghi</h2>
+      <p class="nota">Proponi una settimana a chi usa l'app: se un collega accetta, il cambio compare nel calendario di tutti e due.</p>
       ${fatti.length ? `<h3>Concordati</h3><ul class="lista-scad">${fatti.map((c) => {
         const mioDa = c.da === io;
         return riga(`Fai ${tn(mioDa ? c.conTurno : c.daTurno)}, cedi ${tn(mioDa ? c.daTurno : c.conTurno)}`,
@@ -389,7 +396,7 @@ function cardCambi(p, sabMostrato) {
             ${navigator.share ? `<button class="btn mini" data-a="cambioAltro" data-id="${c.id}">Altro…</button>` : ''}
           </li>` : '')).join('')}</ul>` : ''}
       ${!pronto ? '<p class="nota sopra">Per proporre o accettare un cambio inserisci il numero di licenza in <b>Altro → Il mio turno</b>.</p>'
-        : settimane.length ? `<form id="formCambio" class="sotto">
+        : !settimane.length ? '' : state.moduloTurni !== 'cambio' ? '<button class="btn sopra" data-a="moduloTurni" data-m="cambio">Proponi un cambio</button>' : `<form id="formCambio" class="sotto">
         <div class="griglia-turno">
           <label class="campo largo">Settimana che cedo (da sabato a venerdì)
             <select name="sabato">${settimane.map((s) => `<option value="${s}"${s === scelta ? ' selected' : ''}>${etichettaSett(s)}</option>`).join('')}</select></label>
@@ -401,9 +408,12 @@ function cardCambi(p, sabMostrato) {
             <input name="nota" type="text" maxlength="60" placeholder="es. mi serve la mattina libera"></label>
         </div>
         <p class="nota" id="infoCambio">${infoScambio(p, scelta)}</p>
-        <button class="btn primario" type="submit">Proponi il cambio</button>
+        <div class="bottoni">
+          <button class="btn primario" type="submit">Proponi il cambio</button>
+          <button class="btn" type="button" data-a="moduloTurni" data-m="cambio">Annulla</button>
+        </div>
       </form>
-      <p class="nota sopra">La proposta è visibile agli altri utenti dell'app con il tuo nome e il numero di licenza. Quando un collega la accetta, lo scambio compare nel calendario di tutti e due. Fustelle e comunicazione ad ADR restano a carico vostro.</p>` : ''}
+      <p class="nota sopra">I colleghi vedono la proposta con il tuo nome e il numero di licenza. Fustelle e comunicazione ad ADR restano a carico vostro.</p>`}
     </section>`;
 }
 // Calendario dei turni, un mese alla volta come nel Calendario dell'iPhone: il numero del giorno nel suo
@@ -429,7 +439,8 @@ function calendarioTurni() {
   const p = profiloTurno(), sel = giornoTurni();
   return `<div class="cal-griglia cal-nomi">${['L', 'M', 'M', 'G', 'V', 'S', 'D'].map((x) => `<span>${x}</span>`).join('')}</div>
     <div class="cal-mese"><div class="cal-pista">${[-1, 0, 1].map((d) => grigliaMese(meseVicino(d), p, sel)).join('')}</div></div>
-    <p class="cal-legenda"><span class="cal-p t1"></span>Mattina <span class="cal-p t3"></span>Intermedio <span class="cal-p t4"></span>Pomeriggio <span class="cal-p t6"></span>Seminotte <span class="cal-p t7"></span>Notte <span class="cal-p riposo"></span>Riposo · il puntino segna uno scambio</p>`;
+    <p class="cal-legenda">${[['t1', 'Mattina'], ['t3', 'Intermedio'], ['t4', 'Pomeriggio'], ['t6', 'Seminotte'], ['t7', 'Notte'], ['riposo', 'Riposo']]
+      .map(([classe, nome]) => `<span class="cal-voce"><span class="cal-p ${classe}"></span>${nome}</span>`).join(' ')} · il puntino segna uno scambio</p>`;
 }
 // Il turno del giorno scelto nel calendario, sotto la griglia.
 function giornoScelto(p) {
@@ -484,12 +495,12 @@ function vistaTurni() {
       ${calendarioTurni()}
       ${giornoScelto(p)}
     </section>
-    ${cardCambi(p, sab)}
-    ${cardScambi(p, sab)}
     <section class="card">
       <h2>Prossimi riposi e cambi turno</h2>
       ${prossimi.length ? `<ul class="lista-scad">${prossimi.map(rigaEvento).join('')}</ul>` : '<p class="vuoto">Niente in programma nel periodo del prospetto.</p>'}
-    </section>` : `<section class="card">
+    </section>
+    ${cardCambi(p, sab)}
+    ${cardScambi(p, sab)}` : `<section class="card">
       <h2>Il mio turno</h2>
       <p class="nota">Indica il tuo tipo di turno, il gruppo e il numero di licenza: vedrai il turno di ogni giorno, i riposi e i cambi turno del prospetto ${dataBreve(turni.INIZIO)} – ${dataBreve(turni.FINE)}.</p>
       <button class="btn primario" data-a="tab" data-t="altro">Imposta in Altro</button>
@@ -1134,6 +1145,8 @@ function render() {
   if (!state.pronto) return;
   if (!state.user) { app.innerHTML = vistaLogin(); return; }
   const conPeriodo = ['riepilogo', 'movimenti', 'veicolo'].includes(state.tab) || (state.tab === 'turni' && turni.profiloCompleto(profiloTurno()));
+  // Il tasto + registra un movimento: sta solo nelle schede dei movimenti, altrove coprirebbe i contenuti.
+  const conPiu = ['riepilogo', 'movimenti'].includes(state.tab);
   app.innerHTML = `
     <header class="testata">
       <div class="logo"><span>TAXI</span>Conto</div>
@@ -1145,7 +1158,7 @@ function render() {
     </header>
     ${state.user.local ? '<div class="avviso">Modalità demo: i dati sono salvati solo su questo dispositivo.</div>' : ''}
     <main>${VISTE[state.tab]()}</main>
-    <button class="fab" data-a="nuovoMov" aria-label="Aggiungi movimento">+</button>
+    ${conPiu ? '<button class="fab" data-a="nuovoMov" aria-label="Aggiungi movimento">+</button>' : ''}
     <nav class="tab">${TAB.map(([id, nome]) => `<button class="${state.tab === id ? 'attivo' : ''}" data-a="tab" data-t="${id}">${icona(id)}<span>${nome}</span></button>`).join('')}</nav>`;
 }
 
@@ -1321,6 +1334,8 @@ const FORM = {
     // Uno scambio per settimana: quello nuovo sostituisce l'eventuale precedente.
     store.set('impostazioni', 'main', { scambi: [...scambiMiei().filter((x) => x.sabato !== sabato), voce] }).catch(errore);
     state.giornoTurni = sabato;
+    state.moduloTurni = '';
+    render();
     toast(c ? 'Scambio aggiornato' : 'Scambio salvato');
   },
   formCambio(f) {
@@ -1337,6 +1352,8 @@ const FORM = {
       da: state.user.uid, daNome: nome, daLicenza: p.licenza, daMu: !!p.mu, daTurno: mio.tabella,
       sabato, cerca, nota: f.nota.value.trim(), stato: 'aperta',
     }).catch(erroreCambi);
+    state.moduloTurni = '';
+    render();
     toast('Proposta pubblicata');
   },
   formTurno(f) {
@@ -1471,6 +1488,13 @@ function scorriMese(d, daPx = 0) {
 const AZIONI = {
   tab(el) { state.tab = el.dataset.t; if (el.dataset.g) state.giornoTurni = el.dataset.g; render(); window.scrollTo(0, 0); },
   settimanaVai(el) { state.giornoTurni = el.dataset.s; render(); window.scrollTo(0, 0); },
+  // Apre (o richiude) uno dei due moduli della scheda Turni e lo porta in vista.
+  moduloTurni(el) {
+    state.moduloTurni = state.moduloTurni === el.dataset.m ? '' : el.dataset.m;
+    render();
+    const modulo = $(state.moduloTurni === 'cambio' ? '#formCambio' : '#formScambio');
+    if (state.moduloTurni && modulo) modulo.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  },
   cambioAccetta(el) {
     const c = state.cambi.find((x) => x.id === el.dataset.id), p = profiloTurno(), io = state.user.uid;
     if (!c) return;
