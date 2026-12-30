@@ -1,6 +1,6 @@
 import * as store from './store.js';
 import { calcola, commissioneDi, creaPdf, creaExcel, creaCsv, CAT_COMMISSIONI } from './report.js';
-import { avviaAggiornamenti } from './aggiorna.js';
+import { avviaAggiornamenti, ricaricaSeVecchia } from './aggiorna.js';
 import * as turni from './turni.js';
 import * as man from './manutenzione.js';
 import { parseImporto, parseQuantita } from './importi.js';
@@ -1920,6 +1920,7 @@ document.addEventListener('input', (e) => aggiornaBozza(e.target));
 $('#tipiScadenza').innerHTML = TIPI_SCADENZA.map((t) => `<option value="${esc(t)}">`).join('');
 
 /* ---------- Avvio ---------- */
+ricaricaSeVecchia(['dlgMov', 'dlgScad', 'dlgIntervento']);
 // Aggiornamento automatico, mai mentre è aperta una finestra di inserimento o si sta scrivendo.
 if (avviaAggiornamenti(() => !!$('dialog[open]') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName))) {
   setTimeout(() => toast('App aggiornata all\'ultima versione'), 600);

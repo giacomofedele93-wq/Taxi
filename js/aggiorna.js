@@ -33,7 +33,8 @@ async function controlla(occupato) {
       if (Date.now() - Number(localStorage.getItem(CHIAVE + ':quando') || 0) < PAUSA_RICARICA) return;
       localStorage.setItem(CHIAVE + ':quando', String(Date.now()));
       // Rinfresca la copia locale dei file, altrimenti il ricaricamento userebbe quella vecchia.
-      await Promise.all(FILE.map((f) => fetch(f, { cache: 'reload' })));
+      // './' è l'indirizzo da cui si apre l'app: per il browser è una copia diversa da index.html.
+      await Promise.all(['./', ...FILE].map((f) => fetch(f, { cache: 'reload' })));
       sessionStorage.setItem(CHIAVE, 'aggiornata');
     }
     localStorage.setItem(CHIAVE, nuova);
@@ -43,6 +44,19 @@ async function controlla(occupato) {
   } finally {
     inCorso = false;
   }
+}
+
+// Se il browser ha tenuto la pagina vecchia insieme al codice nuovo, mancano delle finestre e i loro tasti
+// non farebbero niente: si riscarica la pagina, una volta sola per non ricaricare a ripetizione.
+export async function ricaricaSeVecchia(finestre) {
+  const prova = CHIAVE + ':pagina';
+  try {
+    if (finestre.every((id) => document.getElementById(id))) { sessionStorage.removeItem(prova); return; }
+    if (sessionStorage.getItem(prova)) return;
+    await fetch('./', { cache: 'reload' });
+    sessionStorage.setItem(prova, '1');
+    location.reload();
+  } catch { /* senza rete o senza memoria del browser: si riprova alla prossima apertura */ }
 }
 
 // occupato(): true se non è il momento di ricaricare (es. una finestra di inserimento aperta).
