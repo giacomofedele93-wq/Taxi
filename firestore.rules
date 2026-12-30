@@ -11,6 +11,8 @@ service cloud.firestore {
         'MPq7CxsME7eMyq0CSajUW3FEVMW2', // terzo utilizzatore
         'MTCeO62x53P92pGnFXeFZQJDzP43', // quarto utilizzatore
         'QQyog2Yr97QW4Kztm1yXaE55pf53', // quinto utilizzatore
+        'ffZWW8Y9afOCosp4JQgv2u7IHgl2', // sesto utilizzatore
+        'QPVmBRInnaMvl9W6JOi3IYDZBvq1', // settimo utilizzatore
         'kUV38OAl97fKsX176zpc78RkFI93'  // sviluppo (dati finti)
       ];
     }
