@@ -2,6 +2,7 @@ import * as store from './store.js';
 import { calcola, commissioneDi, creaPdf, creaExcel, creaCsv, CAT_COMMISSIONI } from './report.js';
 import { avviaAggiornamenti } from './aggiorna.js';
 import * as turni from './turni.js';
+import * as man from './manutenzione.js';
 import { parseImporto, parseQuantita } from './importi.js';
 
 /* ---------- Costanti ---------- */
@@ -32,7 +33,6 @@ const CAT_CARBURANTE = 'Carburante / ricarica';
 const CAT_VEICOLO = [CAT_CARBURANTE, 'Manutenzione e tagliandi', 'Pneumatici', 'Assicurazione', 'Bollo', 'Lavaggio', 'Rata / leasing auto'];
 const CAT_INTERVENTI = ['Manutenzione e tagliandi', 'Pneumatici'];
 const ALIMENTAZIONI = ['Benzina', 'Diesel', 'GPL', 'Metano', 'Ibrida', 'Elettrica'];
-const INTERVENTI_TIPICI = ['Tagliando', 'Cambio olio', 'Gomme', 'Pastiglie freni', 'Cinghia di distribuzione', 'Filtri'];
 const MESI = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
 const PASSO_MESI = { mensile: 1, trimestrale: 3, semestrale: 6, annuale: 12 };
 
@@ -124,6 +124,8 @@ const state = {
   giornoTurni: '', regolaAperta: -1, condividi: '',
   // Turni: modulo aperto ('cambio' = proposta ai colleghi, 'scambio' = scambio già concordato, '' = nessuno).
   moduloTurni: '',
+  // Registro di manutenzione: tutti gli anni; filtro per lavoro ed elenco completo o solo gli ultimi.
+  interventi: [], filtroLavoro: '', registroTutto: false,
   mov: [], scad: [], imp: {}, cambi: [], cambiErr: false, filtro: 'tutti', filtroMetodo: '', msgLogin: '',
 };
 let unsubMov = null;
@@ -139,6 +141,7 @@ function ascoltaTutto() {
   ascoltaMov();
   unsubAltri = [
     store.subscribe('scadenze', null, (l) => { state.scad = l; render(); }, errore),
+    store.subscribe('interventi', null, (l) => { state.interventi = l; render(); }, errore),
     store.subscribe('impostazioni', null, (l) => { state.imp = l.find((x) => x.id === 'main') || {}; render(); }, errore),
     // Proposte di cambio turno in comune tra gli account, dalla settimana scorsa in poi (serve per il T5 dopo la notte).
     // Se le regole di Firestore non le prevedono ancora, il resto dell'app continua a funzionare.
@@ -152,7 +155,7 @@ function smettiDiAscoltare() {
   unsubMov?.(); unsubMov = null;
   unsubAltri.forEach((u) => u());
   unsubAltri = [];
-  state.mov = []; state.scad = []; state.imp = {}; state.cambi = []; state.cambiErr = false;
+  state.mov = []; state.scad = []; state.interventi = []; state.filtroLavoro = ''; state.registroTutto = false; state.imp = {}; state.cambi = []; state.cambiErr = false;
 }
 
 /* ---------- Calcoli ---------- */
@@ -758,7 +761,11 @@ const veicolo = () => state.imp.veicolo || {};
 const salvaVeicolo = (dati) => store.set('impostazioni', 'main', { veicolo: { ...veicolo(), ...dati } }).catch(errore);
 const unitaCarburante = () => ({ Elettrica: 'kWh', Metano: 'kg' }[veicolo().alimentazione] || 'L');
 const kmAttuali = () => veicolo().km || 0;
-const promemoriaKm = () => (veicolo().promemoria || []).map((p, i) => ({ ...p, i, mancano: p.ultimo + p.ogni - kmAttuali() }))
+// L'ultima volta è quella indicata nel promemoria o, se più recente, quella del registro di manutenzione.
+const promemoriaKm = () => (veicolo().promemoria || []).map((p, i) => {
+  const ultimo = Math.max(p.ultimo, man.ultimoKm(state.interventi, p.nome));
+  return { ...p, i, ultimo, mancano: ultimo + p.ogni - kmAttuali() };
+})
   .sort((a, b) => a.mancano - b.mancano);
 // Scadenze a data che riguardano l'auto: per titolo o per categoria di spesa.
 const scadenzeVeicolo = () => scadenzeAperte().filter((s) => CAT_VEICOLO.includes(s.categoria)
@@ -771,7 +778,7 @@ function rigaPromemoriaKm(p, conAzioni) {
   return `<li class="scad">
     <${conAzioni ? 'span' : 'button data-a="tab" data-t="veicolo"'} class="scad-corpo">
       <span class="scad-titolo">${esc(p.nome)}</span>
-      <span class="scad-info">a ${num(p.ultimo + p.ogni)} km · ogni ${num(p.ogni)} km</span>
+      <span class="scad-info">a ${num(p.ultimo + p.ogni)} km · ogni ${num(p.ogni)} km${conAzioni ? ` · fatto a ${num(p.ultimo)} km` : ''}</span>
     </${conAzioni ? 'span' : 'button'}>
     ${badge}${conAzioni ? `<button class="btn mini" data-a="promemoriaFatto" data-i="${p.i}">Fatto</button><button class="btn mini pericolo" data-a="promemoriaTogli" data-i="${p.i}" aria-label="Elimina ${esc(p.nome)}">✕</button>` : ''}
   </li>`;
@@ -800,6 +807,38 @@ function consumi(mov) {
   return out;
 }
 
+// Registro di manutenzione: cosa è stato fatto sull'auto, quando e a quanti km. Copre tutti gli anni.
+const VOCI_REGISTRO = 8;
+function rigaIntervento(i) {
+  const fa = i.km && kmAttuali() > i.km ? ` · ${num(kmAttuali() - i.km)} km fa` : '';
+  return `<li><button data-a="modIntervento" data-id="${i.id}">
+      <span class="mov-testo"><b>${esc(i.lavori.join(', '))}</b><small>${dataBreve(i.data)}${i.km ? ` · a ${num(i.km)} km${fa}` : ''}</small>${i.officina || i.note ? `<small>${esc([i.officina, i.note].filter(Boolean).join(' · '))}</small>` : ''}</span>
+      <span class="mov-importo${i.importo ? ' rosso' : ''}">${i.importo ? `−${fmt(i.importo)}` : '<small>senza costo</small>'}</span>
+    </button></li>`;
+}
+function cardRegistro(mov) {
+  const lavori = man.unisciLavori(state.interventi.flatMap((i) => i.lavori)).sort((a, b) => a.localeCompare(b));
+  const filtro = lavori.find((l) => man.stessoLavoro(l, state.filtroLavoro)) || '';
+  const lista = man.ordina(state.interventi).filter((i) => !filtro || man.haLavoro(i, filtro));
+  const mostrati = state.registroTutto ? lista : lista.slice(0, VOCI_REGISTRO);
+  // Spese di manutenzione registrate nei movimenti e non ancora descritte nel registro.
+  const legate = new Set(state.interventi.map((i) => i.movId).filter(Boolean));
+  const sciolte = mov.filter((m) => m.tipo === 'spesa' && !m.calcolata && CAT_INTERVENTI.includes(m.categoria) && !legate.has(m.id)).sort(ordineMov);
+  return `<section class="card">
+      <h2><span>Registro di manutenzione</span><button class="btn mini primario" data-a="nuovoIntervento">+ Intervento</button></h2>
+      ${lavori.length > 1 ? `<label class="campo">Mostra
+        <select id="filtroLavoro"><option value="">Tutti i lavori</option>${opzioni(lavori, filtro)}</select></label>` : ''}
+      ${lista.length ? `<ul class="movimenti">${mostrati.map(rigaIntervento).join('')}</ul>`
+        : '<p class="vuoto">Nessun intervento. Registra tagliandi, freni, gomme, batteria… con data e km.</p>'}
+      ${lista.length > VOCI_REGISTRO ? `<button class="btn" data-a="registroTutto">${state.registroTutto ? 'Mostra solo gli ultimi' : `Mostra tutti (${lista.length})`}</button>` : ''}
+      ${sciolte.length ? `<h3>Spese del ${state.anno} da completare</h3>
+      <p class="nota">Tocca una spesa per indicare quali lavori sono stati fatti: entra nel registro senza essere contata due volte.</p>
+      <ul class="movimenti">${sciolte.map((m) => `<li><button data-a="interventoDaSpesa" data-id="${m.id}">
+        <span class="mov-testo"><b>${esc(m.note || m.categoria)}</b><small>${dataBreve(m.data)}${m.kmVeicolo ? ` · a ${num(m.kmVeicolo)} km` : ''}</small></span>
+        <span class="mov-importo rosso">−${fmt(m.importo)}</span></button></li>`).join('')}</ul>` : ''}
+    </section>`;
+}
+
 function vistaVeicolo() {
   const v = veicolo(), u = unitaCarburante(), mov = movimenti();
   const spese = mov.filter((m) => m.tipo === 'spesa' && CAT_VEICOLO.includes(m.categoria));
@@ -810,7 +849,6 @@ function vistaVeicolo() {
   const conKm = mov.filter((m) => m.kmVeicolo > 0).map((m) => m.kmVeicolo);
   const kmAnno = kmInc || (conKm.length > 1 ? Math.max(...conKm) - Math.min(...conKm) : 0);
   const perCat = Object.entries(spese.reduce((o, m) => { o[m.categoria] = (o[m.categoria] || 0) + m.importo; return o; }, {})).sort((a, b) => b[1] - a[1]);
-  const interventi = mov.filter((m) => m.tipo === 'spesa' && CAT_INTERVENTI.includes(m.categoria)).sort(ordineMov);
   const aKm = promemoriaKm(), aData = scadenzeVeicolo();
   const nome = [v.modello, v.targa].filter(Boolean).join(' · ');
   return `
@@ -838,6 +876,32 @@ function vistaVeicolo() {
       </form>` : ''}
     </section>
 
+    ${cardRegistro(mov)}
+
+    <section class="card">
+      <h2>Manutenzione a chilometri</h2>
+      ${aKm.length ? `<ul class="lista-scad">${aKm.map((p) => rigaPromemoriaKm(p, true)).join('')}</ul>`
+        : '<p class="vuoto">Nessun promemoria. Aggiungi tagliando, cambio olio, gomme…</p>'}
+      <form id="formPromemoria" class="sotto">
+        <div class="griglia-turno">
+          <label class="campo largo">Intervento
+            <input name="nome" type="text" maxlength="40" list="interventiTipici" placeholder="es. Tagliando" autocomplete="off">
+            <datalist id="interventiTipici">${man.LAVORI.map((t) => `<option value="${t}">`).join('')}</datalist></label>
+          <label class="campo">Ogni quanti km
+            <input name="ogni" type="number" inputmode="numeric" min="1" step="1" placeholder="es. 15000"></label>
+          <label class="campo">Ultimo fatto a km
+            <input name="ultimo" type="number" inputmode="numeric" min="0" step="1" placeholder="${kmAttuali() || 'es. 80000'}"></label>
+        </div>
+        <button class="btn primario" type="submit">Aggiungi promemoria</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2><span>Scadenze del veicolo</span><button class="btn mini primario" data-a="nuovaScad">+ Aggiungi</button></h2>
+      ${aData.length ? `<ul class="lista-scad">${aData.map(rigaScadenza).join('')}</ul>`
+        : '<p class="vuoto">Nessuna scadenza. Aggiungi assicurazione, bollo, revisione, verifica del tassametro…</p>'}
+    </section>
+
     <section class="card">
       <h2>Costi del veicolo nel ${state.anno}</h2>
       <div class="kpi">
@@ -863,36 +927,6 @@ function vistaVeicolo() {
       <p class="nota sopra">${c.per100 ? 'Il consumo è una stima: è corretta se fai il pieno a ogni rifornimento.' : `Per il consumo servono almeno due rifornimenti con ${u === 'L' ? 'litri' : u} e km del contachilometri.`}</p>`
       : `<p class="vuoto">Nessun rifornimento nel ${state.anno}.</p><p class="nota">Registra una spesa nella categoria "${CAT_CARBURANTE}": puoi indicare ${u === 'L' ? 'litri' : u} e km del contachilometri.</p>`}
       <button class="btn" data-a="nuovoRifornimento">+ Rifornimento</button>
-    </section>
-
-    <section class="card">
-      <h2>Manutenzione a chilometri</h2>
-      ${aKm.length ? `<ul class="lista-scad">${aKm.map((p) => rigaPromemoriaKm(p, true)).join('')}</ul>`
-        : '<p class="vuoto">Nessun promemoria. Aggiungi tagliando, cambio olio, gomme…</p>'}
-      <form id="formPromemoria" class="sotto">
-        <div class="griglia-turno">
-          <label class="campo largo">Intervento
-            <input name="nome" type="text" maxlength="40" list="interventiTipici" placeholder="es. Tagliando" autocomplete="off">
-            <datalist id="interventiTipici">${INTERVENTI_TIPICI.map((t) => `<option value="${t}">`).join('')}</datalist></label>
-          <label class="campo">Ogni quanti km
-            <input name="ogni" type="number" inputmode="numeric" min="1" step="1" placeholder="es. 15000"></label>
-          <label class="campo">Ultimo fatto a km
-            <input name="ultimo" type="number" inputmode="numeric" min="0" step="1" placeholder="${kmAttuali() || 'es. 80000'}"></label>
-        </div>
-        <button class="btn primario" type="submit">Aggiungi promemoria</button>
-      </form>
-    </section>
-
-    <section class="card">
-      <h2><span>Scadenze del veicolo</span><button class="btn mini primario" data-a="nuovaScad">+ Aggiungi</button></h2>
-      ${aData.length ? `<ul class="lista-scad">${aData.map(rigaScadenza).join('')}</ul>`
-        : '<p class="vuoto">Nessuna scadenza. Aggiungi assicurazione, bollo, revisione, verifica del tassametro…</p>'}
-    </section>
-
-    <section class="card">
-      <h2>Interventi nel ${state.anno}</h2>
-      ${interventi.length ? `<ul class="movimenti">${interventi.map(rigaMov).join('')}</ul>`
-        : '<p class="vuoto">Nessuna spesa di manutenzione o pneumatici.</p>'}
     </section>`;
 }
 
@@ -1238,9 +1272,32 @@ function apriScad(s) {
   $('#dlgScad').showModal();
 }
 
+// Finestra di un intervento: i = quello da modificare; base = valori di partenza per uno nuovo
+// (dal promemoria "Fatto" o da una spesa già registrata, con il suo movId).
+function apriIntervento(i, base = {}) {
+  const f = $('#formIntervento'), v = i || base, fatti = v.lavori || [];
+  f.reset();
+  f.docId.value = i?.id || '';
+  f.movId.value = v.movId || '';
+  // Oltre ai lavori tipici si propongono i nomi dei promemoria, così segnandoli si aggiornano da soli.
+  const lavori = man.unisciLavori(man.LAVORI, (veicolo().promemoria || []).map((p) => p.nome), fatti);
+  $('#sceltaLavori').innerHTML = lavori.map((l) => `<label><input type="checkbox" name="lavoro" value="${esc(l)}"${man.haLavoro({ lavori: fatti }, l) ? ' checked' : ''}><span>${esc(l)}</span></label>`).join('');
+  f.data.value = v.data || oggi();
+  f.km.value = v.km || (i || base.movId ? '' : kmAttuali() || '');
+  f.importo.value = v.importo ? String(v.importo).replace('.', ',') : '';
+  f.metodo.innerHTML = opzioni([...new Set([...METODI_SPESE, v.metodo].filter(Boolean))], v.metodo || ultimi('spesa').metodo);
+  f.officina.value = v.officina || '';
+  f.note.value = v.note || '';
+  $('#intTitolo').textContent = i ? 'Modifica intervento' : 'Nuovo intervento';
+  $('#btnEliminaInt').hidden = !i;
+  $('#dlgIntervento').showModal();
+}
+
 const chiudiDialoghi = () => document.querySelectorAll('dialog[open]').forEach((d) => d.close());
 
 /* ---------- Salvataggi ---------- */
+// L'intervento del registro a cui appartiene una spesa, se c'è.
+const interventoDi = (movId) => (movId ? state.interventi.find((i) => i.movId === movId) : undefined);
 const FORM = {
   // ancora: true con "Salva e nuovo", che lascia la finestra aperta per il movimento successivo.
   formMov(f, ancora = false) {
@@ -1263,6 +1320,13 @@ const FORM = {
     // Un contachilometri più alto di quello salvato aggiorna i km del veicolo.
     if (dati.kmVeicolo > kmAttuali()) salvaVeicolo({ km: dati.kmVeicolo, kmData: dati.data });
     (f.docId.value ? store.update('movimenti', f.docId.value, dati) : store.add('movimenti', dati)).catch(errore);
+    // Se è la spesa di un intervento, il registro di manutenzione resta allineato.
+    const intervento = interventoDi(f.docId.value);
+    if (intervento) {
+      store.update('interventi', intervento.id, tipo === 'spesa'
+        ? { importo, data: dati.data, metodo: dati.metodo, categoria: dati.categoria, ...(dati.kmVeicolo ? { km: dati.kmVeicolo } : {}) }
+        : { importo: 0, movId: '' }).catch(errore);
+    }
     if (!f.docId.value) ricordaUltimi(tipo, { categoria: dati.categoria, metodo: dati.metodo });
     if (ancora) {
       // Restano tipo, data, pagamento e categoria: per il prossimo basta l'importo.
@@ -1277,6 +1341,45 @@ const FORM = {
       state.giorno = dati.data;
       render();
     }
+  },
+
+  formIntervento(f) {
+    const lavori = man.unisciLavori([...f.querySelectorAll('[name=lavoro]:checked')].map((x) => x.value), f.altro.value.split(','));
+    if (!lavori.length) { toast('Indica almeno un lavoro fatto'); f.altro.focus(); return; }
+    if (!f.data.value) { toast('Inserisci la data'); f.data.focus(); return; }
+    const km = f.km.value.trim() ? Math.round(Number(f.km.value)) : 0;
+    if (!(km >= 0)) { toast('Km non validi'); f.km.focus(); return; }
+    const importo = f.importo.value.trim() ? parseImporto(f.importo.value) : 0;
+    if (Number.isNaN(importo) || importo < 0) { toast('Costo non valido'); f.importo.focus(); return; }
+    const prima = state.interventi.find((x) => x.id === f.docId.value);
+    const spesa = state.mov.find((m) => m.id === f.movId.value);
+    let movId = f.movId.value;
+    if (movId && !importo && !confirm('Senza costo la spesa collegata viene eliminata dai movimenti. Continuare?')) return;
+    const dati = {
+      data: f.data.value, km, lavori, officina: f.officina.value.trim(), note: f.note.value.trim(), importo, metodo: f.metodo.value,
+      // La categoria di una spesa che c'è già non si cambia: può essere stata scelta a mano.
+      categoria: (movId && (prima?.categoria || spesa?.categoria)) || man.categoriaSpesa(lavori),
+    };
+    if (importo) {
+      const mov = { tipo: 'spesa', importo, data: dati.data, categoria: dati.categoria, metodo: dati.metodo, kmVeicolo: km };
+      const testo = man.descrizione(dati);
+      if (movId) {
+        // Le note della spesa si riscrivono solo se erano vuote o se sono cambiati lavori o officina.
+        if (prima ? man.descrizione(prima) !== testo : !spesa?.note) mov.note = testo;
+        store.set('movimenti', movId, mov).catch(errore);
+      } else {
+        movId = store.newId();
+        store.crea('movimenti', movId, { ...mov, note: testo, corse: 0, km: 0, litri: 0 }).catch(errore);
+      }
+    } else if (movId) {
+      store.remove('movimenti', movId).catch(errore);
+      movId = '';
+    }
+    dati.movId = movId;
+    (prima ? store.update('interventi', prima.id, dati) : store.add('interventi', dati)).catch(errore);
+    if (km > kmAttuali()) salvaVeicolo({ km, kmData: dati.data });
+    chiudiDialoghi();
+    toast(importo ? 'Intervento salvato, con la spesa nei movimenti' : 'Intervento salvato');
   },
 
   formScad(f) {
@@ -1437,6 +1540,10 @@ function datiDemo() {
     }
   }
   store.set('impostazioni', 'main', { veicolo: { modello: 'Toyota Corolla', targa: 'AB123CD', alimentazione: 'Ibrida', km: 96000, kmData: oggi(), promemoria: [{ nome: 'Tagliando', ogni: 15000, ultimo: 81800 }, { nome: 'Gomme', ogni: 40000, ultimo: 70000 }] } });
+  const idSpesa = store.newId(), tagliando = { data: aggiungiMesi(oggi(), -2), importo: 240, metodo: 'POS / carta', categoria: 'Manutenzione e tagliandi' };
+  store.crea('movimenti', idSpesa, { ...tagliando, tipo: 'spesa', corse: 0, km: 0, litri: 0, kmVeicolo: 87600, note: 'Tagliando, Freni anteriori · Officina Rossi' });
+  store.add('interventi', { ...tagliando, km: 87600, lavori: ['Tagliando', 'Freni anteriori'], officina: 'Officina Rossi', note: '', movId: idSpesa });
+  store.add('interventi', { data: aggiungiMesi(oggi(), -8), km: 70000, lavori: ['Gomme'], officina: '', note: 'Estive', importo: 0, metodo: 'Contanti', categoria: 'Pneumatici', movId: '' });
   store.add('scadenze', { titolo: 'Assicurazione RC', data: aggiungiMesi(oggi(), 1), importo: 1850, ripeti: 'annuale', categoria: 'Assicurazione', note: '', fatta: false });
   store.add('scadenze', { titolo: 'Verifica tassametro', data: aggiungiMesi(oggi(), 4), importo: 0, ripeti: 'annuale', categoria: 'Altro', note: '', fatta: false });
   const d = new Date(); d.setDate(d.getDate() + 12);
@@ -1549,13 +1656,30 @@ const AZIONI = {
     f.tipo.value = 'spesa';
     impostaTipo(f, 'spesa', CAT_CARBURANTE);
   },
+  nuovoIntervento() { apriIntervento(null); },
+  modIntervento(el) { const i = state.interventi.find((x) => x.id === el.dataset.id); if (i) apriIntervento(i); },
+  // Una spesa di manutenzione già nei movimenti entra nel registro: si aggiungono solo i lavori.
+  interventoDaSpesa(el) {
+    const m = state.mov.find((x) => x.id === el.dataset.id);
+    if (!m) return;
+    const testo = (m.note || '').toLowerCase();
+    apriIntervento(null, {
+      movId: m.id, data: m.data, km: m.kmVeicolo, importo: m.importo, metodo: m.metodo, note: m.note,
+      lavori: man.LAVORI.filter((l) => testo.includes(l.toLowerCase())),
+    });
+  },
+  eliminaIntervento() {
+    const i = state.interventi.find((x) => x.id === $('#formIntervento').docId.value);
+    if (!i || !confirm(i.movId ? `Eliminare l'intervento e la sua spesa di ${fmt(i.importo)} nei movimenti?` : 'Eliminare questo intervento?')) return;
+    if (i.movId) store.remove('movimenti', i.movId).catch(errore);
+    store.remove('interventi', i.id).catch(errore);
+    chiudiDialoghi(); toast('Intervento eliminato');
+  },
+  registroTutto() { state.registroTutto = !state.registroTutto; render(); },
+  // "Fatto" su un promemoria: si registra l'intervento, e il promemoria riparte dai suoi km.
   promemoriaFatto(el) {
-    const lista = [...(veicolo().promemoria || [])], p = lista[Number(el.dataset.i)];
-    if (!p) return;
-    if (!kmAttuali()) { toast('Prima indica i km attuali del contachilometri'); return; }
-    if (!confirm(`Segnare "${p.nome}" come fatto a ${num(kmAttuali())} km? Il prossimo sarà a ${num(kmAttuali() + p.ogni)} km.`)) return;
-    lista[Number(el.dataset.i)] = { ...p, ultimo: kmAttuali() };
-    salvaVeicolo({ promemoria: lista });
+    const p = (veicolo().promemoria || [])[Number(el.dataset.i)];
+    if (p) apriIntervento(null, { lavori: [p.nome] });
   },
   promemoriaTogli(el) {
     const lista = [...(veicolo().promemoria || [])], p = lista[Number(el.dataset.i)];
@@ -1652,8 +1776,10 @@ const AZIONI = {
   modMov(el) { const m = state.mov.find((x) => x.id === el.dataset.id); if (m) apriMov(m); },
   eliminaMov() {
     const id = $('#formMov').docId.value;
-    if (!id || !confirm('Eliminare questo movimento?')) return;
+    const intervento = interventoDi(id);
+    if (!id || !confirm(intervento ? 'Eliminare questa spesa? L\'intervento resta nel registro di manutenzione, senza costo.' : 'Eliminare questo movimento?')) return;
     store.remove('movimenti', id).catch(errore);
+    if (intervento) store.update('interventi', intervento.id, { importo: 0, movId: '' }).catch(errore);
     chiudiDialoghi(); toast('Movimento eliminato');
   },
 
@@ -1697,14 +1823,14 @@ const AZIONI = {
   },
   async backup() {
     try {
-      const [movimenti, scadenze] = await Promise.all([store.getAll('movimenti'), store.getAll('scadenze')]);
-      scarica(`taxiconto-backup-${oggi()}.json`, JSON.stringify({ esportato: new Date().toISOString(), movimenti, scadenze, impostazioni: state.imp }, null, 2), 'application/json');
+      const [movimenti, scadenze, interventi] = await Promise.all(['movimenti', 'scadenze', 'interventi'].map(store.getAll));
+      scarica(`taxiconto-backup-${oggi()}.json`, JSON.stringify({ esportato: new Date().toISOString(), movimenti, scadenze, interventi, impostazioni: state.imp }, null, 2), 'application/json');
     } catch (e) { errore(e); }
   },
   demo() { datiDemo(); state.tab = 'riepilogo'; render(); toast('Dati di esempio caricati'); },
   svuota() {
     if (!confirm('Cancellare tutti i dati salvati in questo browser?')) return;
-    ['movimenti', 'scadenze', 'impostazioni'].forEach((c) => localStorage.removeItem(`taxiconto:${c}`));
+    ['movimenti', 'scadenze', 'interventi', 'impostazioni'].forEach((c) => localStorage.removeItem(`taxiconto:${c}`));
     location.reload();
   },
 
@@ -1712,7 +1838,7 @@ const AZIONI = {
     // Solo per gli account di sviluppo: cancella i documenti di questo account, uno per uno.
     if (!sviluppo() || !confirm('Cancellare tutti i dati di questo account di sviluppo?')) return;
     try {
-      for (const c of ['movimenti', 'scadenze', 'impostazioni']) {
+      for (const c of ['movimenti', 'scadenze', 'interventi', 'impostazioni']) {
         const lista = await store.getAll(c);
         await Promise.all(lista.map((x) => store.remove(c, x.id)));
       }
@@ -1770,6 +1896,7 @@ document.addEventListener('submit', (e) => {
 });
 document.addEventListener('change', (e) => {
   if (e.target.name === 'tipo' && e.target.form?.id === 'formMov') impostaTipo(e.target.form, e.target.value);
+  if (e.target.id === 'filtroLavoro') { state.filtroLavoro = e.target.value; render(); }
   if (e.target.name === 'categoria' && e.target.form?.id === 'formMov') campiVeicolo(e.target.form);
   // Cambiando la cadenza di un costo fisso compare o sparisce la data di inizio.
   if (e.target.dataset.b === 'ogni') { aggiornaBozza(e.target); render(); }

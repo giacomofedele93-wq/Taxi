@@ -53,7 +53,7 @@ const lsWrite = (coll, list) => {
   localStorage.setItem(lsKey(coll), JSON.stringify(list));
   (listeners[coll] || []).forEach((fn) => fn());
 };
-const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+export const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 
 /* ---------- Dati ---------- */
 const col = (coll) => fb.F.collection(fb.db, 'users', uid, coll);
@@ -84,6 +84,15 @@ export function add(coll, data) {
     return Promise.resolve();
   }
   return fb.F.addDoc(col(coll), { ...data, creato: fb.F.serverTimestamp() });
+}
+
+// Come add, ma con l'id scelto da chi chiama (newId): serve per collegare subito due documenti, anche senza rete.
+export function crea(coll, id, data) {
+  if (!fb) {
+    lsWrite(coll, [...lsRead(coll), { id, ...data, creato: Date.now() }]);
+    return Promise.resolve();
+  }
+  return fb.F.setDoc(ref(coll, id), { ...data, creato: fb.F.serverTimestamp() });
 }
 
 export function update(coll, id, data) {

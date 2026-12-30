@@ -8,7 +8,7 @@ Sito statico (HTML, CSS, JavaScript senza build) pubblicabile su **GitHub Pages*
 - **Riepilogo del mese**: utile, incassi, spese, andamento giornaliero, giorni lavorati, incasso medio per giorno, per corsa e per km, spese per categoria, incassi per tipo di pagamento e provenienza, obiettivo mensile.
 - **Movimenti**: inserimento rapido di incassi e spese (tasto `+`), modifica, eliminazione, filtro per tipo.
 - **Scadenze**: assicurazione, bollo, revisione, tassametro, rate, INPS… con ripetizione automatica e registrazione della spesa quando la segni come fatta.
-- **Veicolo**: dati dell'auto e contachilometri, costi del veicolo e costo per km, rifornimenti e consumi (litri e km annotati nelle spese di carburante), promemoria di manutenzione a chilometri e scadenze dell'auto.
+- **Veicolo**: dati dell'auto e contachilometri, registro di manutenzione (lavori fatti, data, km, officina; se c'è un costo la spesa collegata compare nei movimenti e resta allineata), costi del veicolo e costo per km, rifornimenti e consumi (litri e km annotati nelle spese di carburante), promemoria di manutenzione a chilometri e scadenze dell'auto.
 - **Report** (dentro la scheda Movimenti, accanto all'elenco): per giorno, mese, trimestre o anno, con totali, commissioni ed esportazione in PDF (prima pagina di riepilogo, poi l'elenco dei movimenti), Excel e CSV.
 - **Turni** (taxi di Roma Capitale): impostando tipo di turno, gruppo e licenza in Altro → Il mio turno, l'app mostra il turno del giorno, il calendario del mese (un tocco su un giorno ne mostra turno e orario), riposi e cambi turno (anche tra le scadenze in arrivo) e un riassunto delle regole. Al proprio turno si può dare una data di scadenza (utile per esenzioni e turni fissi): compare tra le scadenze e dal giorno dopo l'app mostra i turni a rotazione del gruppo indicato. Nella scheda Turni gli utenti dell'app possono proporsi e accettare i cambi turno settimanali (collezione `cambi` di Firestore, in comune tra gli account autorizzati: vedi `firestore.rules`); chi scambia con un collega che non usa l'app può segnarlo a mano.
 - **Tipi di pagamento**: ogni account gestisce i propri in Altro → Tipi di pagamento (aggiungi, togli, riordina), con la percentuale di commissione e uno o più costi fissi (a corsa, oppure al mese, al trimestre o all'anno a partire da una data), contati tra le spese.
@@ -93,6 +93,7 @@ Apri il sito sul telefono e scegli **Aggiungi a schermata Home** (Safari: tasto 
 | `js/app.js` | Viste, calcoli, azioni |
 | `js/store.js` | Accesso ai dati: Firebase oppure localStorage in demo |
 | `js/aggiorna.js` | Aggiornamento automatico: controlla se sul sito c'è una versione nuova e ricarica l'app (se aggiungi un file all'app, aggiungilo anche all'elenco `FILE`) |
+| `js/manutenzione.js` | Registro di manutenzione: lavori tipici, ultimi km, spesa collegata |
 | `js/turni.js` | Turno del giorno, riposi, cambi turno e regole riassunte |
 | `js/turni-dati.js` | Prospetto dei turni, generato con `python3 strumenti/turni_da_md.py Prospetto.md > js/turni-dati.js` dal testo della determinazione (da rifare a ogni nuova turnazione; regole e avvisi in `js/turni.js` vanno aggiornati a mano) |
 | `js/report.js` | Calcoli del report ed esportazione PDF / Excel / CSV (librerie jsPDF e SheetJS caricate da cdnjs alla prima esportazione) |

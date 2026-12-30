@@ -70,6 +70,51 @@
     </form>
   </dialog>
 
+  <!-- Intervento di manutenzione -->
+  <dialog id="dlgIntervento">
+    <form id="formIntervento" novalidate>
+      <h2 id="intTitolo">Nuovo intervento</h2>
+      <input type="hidden" name="docId">
+      <input type="hidden" name="movId">
+      <div class="gruppo">
+        <span id="etichettaLavori">Lavori fatti</span>
+        <div class="scelte" id="sceltaLavori" role="group" aria-labelledby="etichettaLavori"></div>
+      </div>
+      <label class="campo"><span>Altri lavori <small>(separati da virgola)</small></span>
+        <input name="altro" type="text" maxlength="120" autocomplete="off" placeholder="es. Sensore parcheggio">
+      </label>
+      <div class="riga">
+        <label class="campo">Data
+          <input name="data" type="date" required>
+        </label>
+        <label class="campo">Km del contachilometri
+          <input name="km" type="number" inputmode="numeric" min="0" step="1">
+        </label>
+      </div>
+      <div class="riga">
+        <label class="campo"><span>Costo (€) <small>(se c'è)</small></span>
+          <input name="importo" type="text" inputmode="decimal" placeholder="0,00" autocomplete="off">
+        </label>
+        <label class="campo">Pagamento
+          <select name="metodo"></select>
+        </label>
+      </div>
+      <p class="nota">Con un costo, la spesa compare da sola nei movimenti.</p>
+      <label class="campo"><span>Officina <small>(facoltativo)</small></span>
+        <input name="officina" type="text" maxlength="60" autocomplete="off">
+      </label>
+      <label class="campo"><span>Note <small>(facoltativo: ricambi, garanzia…)</small></span>
+        <input name="note" type="text" maxlength="200" autocomplete="off">
+      </label>
+      <div class="azioni">
+        <button type="button" class="btn pericolo" data-a="eliminaIntervento" id="btnEliminaInt" hidden>Elimina</button>
+        <span class="spazio"></span>
+        <button type="button" class="btn" data-a="chiudi">Annulla</button>
+        <button type="submit" class="btn primario">Salva</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Scadenza -->
   <!-- Calendario dei turni (riempito dall'app) -->
 
