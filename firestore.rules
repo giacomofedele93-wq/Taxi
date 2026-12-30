@@ -9,6 +9,8 @@ service cloud.firestore {
         'pO1lxTf0hIgxfIJGfZEPRisbcJk1', // proprietario
         'sUpSlooFOgT9rxLG037mwyDhnHo1', // secondo utilizzatore
         'MPq7CxsME7eMyq0CSajUW3FEVMW2', // terzo utilizzatore
+        'MTCeO62x53P92pGnFXeFZQJDzP43', // quarto utilizzatore
+        'QQyog2Yr97QW4Kztm1yXaE55pf53', // quinto utilizzatore
         'kUV38OAl97fKsX176zpc78RkFI93'  // sviluppo (dati finti)
       ];
     }
